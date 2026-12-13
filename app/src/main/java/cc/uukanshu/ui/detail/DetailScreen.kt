@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.LastPage
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoStories
@@ -29,7 +31,6 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.automirrored.filled.LastPage
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -58,6 +59,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,7 +113,13 @@ fun DetailScreen(
     LaunchedEffect(ui.scrollSignal) {
         if (ui.scrollSignal != handledSignal) {
             handledSignal = ui.scrollSignal
-            if (ui.scrollSignal > 0) listState.animateScrollToItem(1)
+            if (ui.scrollSignal > 0) {
+                // Rows start at item 2 (header 0, controls 1); a bookmark
+                // jump carries its in-page row, everything else lands on
+                // the controls.
+                val row = ui.scrollChapterRow
+                listState.animateScrollToItem(if (row != null) 2 + row else 1)
+            }
         }
     }
     // One-shot share: consume before launching so a recomposition or rotation
@@ -167,7 +176,12 @@ fun DetailScreen(
             // (continue/download/export read it whole); only this slice renders.
             val pageCount = ChapterPaging.pageCount(load.chapters.size)
             val page = ChapterPaging.clampPage(ui.chapterPage, load.chapters.size)
-            val pageChapters = ChapterPaging.slice(load.chapters, ui.chapterSort, page)
+            // Recompositions fire per download/export tick (Ui copy with the
+            // same Load); the slice only changes with list/sort/page, so memo
+            // it instead of re-sorting the full TOC on every tick.
+            val pageChapters = remember(load.chapters, ui.chapterSort, page) {
+                ChapterPaging.slice(load.chapters, ui.chapterSort, page)
+            }
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(inner).padding(12.dp)) {
             item {
                 val m = load.meta
@@ -515,7 +529,7 @@ private fun SortButton(
     display: (String) -> String,
     label: String,
     ascending: Boolean,
-    selected: Boolean,
+    isSelected: Boolean,
     onClick: () -> Unit,
 ) {
     val content: @Composable RowScope.() -> Unit = {
@@ -526,8 +540,12 @@ private fun SortButton(
         Spacer(Modifier.width(4.dp))
         Text(display(label))
     }
-    if (selected) Button(onClick = onClick, content = content)
-    else OutlinedButton(onClick = onClick, content = content)
+    val modifier = Modifier.semantics { selected = isSelected }
+    // Compact horizontal padding: the controls row must fit 320dp at large
+    // font scales (bounds-locked by ChapterControlsRowTest).
+    val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+    if (isSelected) Button(onClick = onClick, modifier = modifier, contentPadding = padding, content = content)
+    else OutlinedButton(onClick = onClick, modifier = modifier, contentPadding = padding, content = content)
 }
 
 /** First/prev/[page label]/next/last. The center label is the jump-dialog entry. */
@@ -548,21 +566,23 @@ private fun ChapterPager(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row {
-            IconButton(onClick = onFirst, enabled = page > 0) {
+            // 40dp pager targets (not the 48dp default): four of them plus the
+            // page label must fit 320dp at 1.3x font scale — see the bounds test.
+            IconButton(onClick = onFirst, enabled = page > 0, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.Filled.FirstPage, contentDescription = display("第一頁"))
             }
-            IconButton(onClick = onPrev, enabled = page > 0) {
+            IconButton(onClick = onPrev, enabled = page > 0, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.Filled.ChevronLeft, contentDescription = display("上一頁"))
             }
         }
-        TextButton(onClick = onJump) {
+        TextButton(onClick = onJump, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
             Text("${display("第")} ${page + 1} / $pageCount ${display("頁")}")
         }
         Row {
-            IconButton(onClick = onNext, enabled = page < pageCount - 1) {
+            IconButton(onClick = onNext, enabled = page < pageCount - 1, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.Filled.ChevronRight, contentDescription = display("下一頁"))
             }
-            IconButton(onClick = onLast, enabled = page < pageCount - 1) {
+            IconButton(onClick = onLast, enabled = page < pageCount - 1, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.AutoMirrored.Filled.LastPage, contentDescription = display("最後頁"))
             }
         }
@@ -573,9 +593,14 @@ private fun ChapterPager(
  * Sort toggle + page range + bookmark jump, with a compact pager mirror.
  * Range wording (page slice bounds) deliberately differs from the header's
  * total/cached counts line above it.
+ *
+ * Lines are stacked, not one row: sort buttons, range label, bookmark jump,
+ * and the pager together exceed a 320dp screen at 1.3x font scale on a
+ * single line. `ChapterControlsRowTest` bounds-locks every label inside the
+ * screen width at 320/360/393dp and font scales 1.0/1.3.
  */
 @Composable
-private fun ChapterControlsRow(
+internal fun ChapterControlsRow(
     display: (String) -> String,
     sort: ChapterSort,
     page: Int,
@@ -592,11 +617,11 @@ private fun ChapterControlsRow(
 ) {
     Column(Modifier.padding(vertical = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SortButton(display, "升序", ascending = true, selected = sort == ChapterSort.ASC) {
+            SortButton(display, "升序", ascending = true, isSelected = sort == ChapterSort.ASC) {
                 onSort(ChapterSort.ASC)
             }
             Spacer(Modifier.width(8.dp))
-            SortButton(display, "降序", ascending = false, selected = sort == ChapterSort.DESC) {
+            SortButton(display, "降序", ascending = false, isSelected = sort == ChapterSort.DESC) {
                 onSort(ChapterSort.DESC)
             }
             Spacer(Modifier.weight(1f))
@@ -607,12 +632,14 @@ private fun ChapterControlsRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (showBookmarkJump) {
-                TextButton(onClick = onBookmarkJump) { Text(display("目前章節")) }
-            }
         }
         if (pageCount > 1) {
             ChapterPager(display, page, pageCount, onFirst, onPrev, onNext, onLast, onJump)
+        }
+        if (showBookmarkJump) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onBookmarkJump) { Text(display("目前章節")) }
+            }
         }
     }
 }

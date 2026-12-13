@@ -34,9 +34,9 @@ object ChapterPaging {
         sort: ChapterSort,
         page: Int,
     ): List<Parser.ChapterRef> {
-        val ordered = ordered(chapters, sort)
-        val from = clampPage(page, ordered.size) * PAGE_SIZE
-        return ordered.drop(from).take(PAGE_SIZE)
+        val pageItems = ordered(chapters, sort)
+        val from = clampPage(page, pageItems.size) * PAGE_SIZE
+        return pageItems.drop(from).take(PAGE_SIZE)
     }
 
     /**
@@ -48,8 +48,12 @@ object ChapterPaging {
         chapters: List<Parser.ChapterRef>,
         sort: ChapterSort,
         chapter: Parser.ChapterRef,
-    ): Int? {
-        val index = ordered(chapters, sort).indexOf(chapter)
-        return if (index < 0) null else index / PAGE_SIZE
-    }
+    ): Int? = chapterIndex(chapters, sort, chapter)?.div(PAGE_SIZE)
+
+    /** Index of [chapter] in the ordered list, or null when absent. */
+    fun chapterIndex(
+        chapters: List<Parser.ChapterRef>,
+        sort: ChapterSort,
+        chapter: Parser.ChapterRef,
+    ): Int? = ordered(chapters, sort).indexOf(chapter).takeIf { it >= 0 }
 }

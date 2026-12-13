@@ -343,6 +343,7 @@ class DetailViewModelTest {
         vm.setChapterSort(ChapterSort.DESC)
         assertEquals(ChapterSort.DESC, vm.ui.value.chapterSort)
         assertEquals(0, vm.ui.value.chapterPage)
+        assertEquals(null, vm.ui.value.scrollChapterRow)
         assertEquals(2, vm.ui.value.scrollSignal)
         vm.setChapterSort(ChapterSort.DESC) // same sort: full no-op
         assertEquals(2, vm.ui.value.scrollSignal)
@@ -391,11 +392,16 @@ class DetailViewModelTest {
         idle()
         vm.jumpToBookmark()
         assertEquals(1, vm.ui.value.chapterPage)
+        // Chapter 150 is index 149 ascending: in-page row 49 of page 1.
+        assertEquals(49, vm.ui.value.scrollChapterRow)
         assertEquals(1, vm.ui.value.scrollSignal)
         vm.setChapterSort(ChapterSort.DESC)
         assertEquals(0, vm.ui.value.chapterPage)
+        assertEquals(null, vm.ui.value.scrollChapterRow)
         vm.jumpToBookmark()
         assertEquals(1, vm.ui.value.chapterPage)
+        // Descending index of chapter 150 is 100: first row of page 1.
+        assertEquals(0, vm.ui.value.scrollChapterRow)
     }
 
     @Test fun jumpToBookmarkAlreadyOnPageStillSignalsScroll() = runTest {
@@ -413,6 +419,7 @@ class DetailViewModelTest {
         assertEquals(1, vm.ui.value.scrollSignal)
         vm.jumpToBookmark()
         assertEquals(1, vm.ui.value.chapterPage)
+        assertEquals(49, vm.ui.value.scrollChapterRow)
         assertEquals(2, vm.ui.value.scrollSignal)
     }
 
