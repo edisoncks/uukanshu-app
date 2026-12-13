@@ -78,10 +78,12 @@ class ChapterControlsRowTest {
         if (pageCount > 1) labels += "第 5 / 25 頁"
         for (label in labels) {
             val b = compose.onNodeWithText(label, useUnmergedTree = true).getBoundsInRoot()
+            // Content edge, not screen edge: the row lives inside the 12dp
+            // screen padding, so a label clipped at the content edge must fail.
             assertTrue(
                 "$label out of bounds at width=$width fs=$fontScale: " +
                     "[${b.left.value}..${b.right.value}] height=${(b.bottom - b.top).value}",
-                b.left.value >= 0f && b.right.value <= width + 0.5f &&
+                b.left.value >= 11.5f && b.right.value <= width - 12f + 0.5f &&
                     (b.bottom - b.top).value <= 30f * fontScale,
             )
         }
@@ -99,10 +101,14 @@ class ChapterControlsRowTest {
                 desc to compose.onNodeWithContentDescription(desc).getBoundsInRoot()
             }
             for ((desc, b) in buttons) {
+                // Semantics box right = layout right - 4dp, and the layout
+                // right edge is the content edge (width - 12dp): measured
+                // inner right is width - 16dp, so anything past +0.5dp of
+                // that is a trailing button clipped at the content edge.
                 assertTrue(
                     "'$desc' button out of bounds at width=$width fs=$fontScale: " +
                         "[${b.left.value}..${b.right.value}]",
-                    b.left.value >= 0f && b.right.value <= width + 0.5f,
+                    b.left.value >= 15.5f && b.right.value <= width - 16f + 0.5f,
                 )
             }
             val centers = buttons.map { (_, b) -> (b.left.value + b.right.value) / 2f }
