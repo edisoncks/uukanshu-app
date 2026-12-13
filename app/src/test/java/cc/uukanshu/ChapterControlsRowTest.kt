@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
@@ -86,6 +87,30 @@ class ChapterControlsRowTest {
         }
         compose.onNodeWithText("升序").assertIsSelected()
         compose.onNodeWithText("降序").assertIsNotSelected()
+        if (pageCount > 1) {
+            // Merged-tree nodes are the buttons themselves, but their bounds
+            // are Material3's inner 40dp state-layer box; the 48dp touch
+            // target is the *layout* size from minimumInteractiveComponentSize
+            // wrapping it. So assert (a) nothing is clipped past the right
+            // edge (a clipped 最後頁 would pass the label assertions above)
+            // and (b) adjacent button centers are >= 47.5dp apart, which is
+            // the layout width (40dp would give a 40dp center distance).
+            val buttons = listOf("第一頁", "上一頁", "下一頁", "最後頁").map { desc ->
+                desc to compose.onNodeWithContentDescription(desc).getBoundsInRoot()
+            }
+            for ((desc, b) in buttons) {
+                assertTrue(
+                    "'$desc' button out of bounds at width=$width fs=$fontScale: " +
+                        "[${b.left.value}..${b.right.value}]",
+                    b.left.value >= 0f && b.right.value <= width + 0.5f,
+                )
+            }
+            val centers = buttons.map { (_, b) -> (b.left.value + b.right.value) / 2f }
+            assertTrue(
+                "pager buttons below 48dp layout at width=$width fs=$fontScale: centers=$centers",
+                centers[1] - centers[0] >= 47.5f && centers[3] - centers[2] >= 47.5f,
+            )
+        }
         if (pageCount <= 1) {
             compose.onNodeWithText("第 5 / 25 頁").assertDoesNotExist()
         }

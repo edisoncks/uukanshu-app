@@ -566,23 +566,28 @@ private fun ChapterPager(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Row {
-            // 40dp pager targets (not the 48dp default): four of them plus the
-            // page label must fit 320dp at 1.3x font scale — see the bounds test.
-            IconButton(onClick = onFirst, enabled = page > 0, modifier = Modifier.size(40.dp)) {
+            // Stock 48dp layout targets (minimumInteractiveComponentSize):
+            // the width they cost at 320dp/1.3x is recovered by the bodySmall
+            // page label below instead of shrinking the buttons
+            // (bounds-locked by ChapterControlsRowTest).
+            IconButton(onClick = onFirst, enabled = page > 0) {
                 Icon(Icons.Filled.FirstPage, contentDescription = display("第一頁"))
             }
-            IconButton(onClick = onPrev, enabled = page > 0, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onPrev, enabled = page > 0) {
                 Icon(Icons.Filled.ChevronLeft, contentDescription = display("上一頁"))
             }
         }
         TextButton(onClick = onJump, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
-            Text("${display("第")} ${page + 1} / $pageCount ${display("頁")}")
+            Text(
+                "${display("第")} ${page + 1} / $pageCount ${display("頁")}",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
         Row {
-            IconButton(onClick = onNext, enabled = page < pageCount - 1, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onNext, enabled = page < pageCount - 1) {
                 Icon(Icons.Filled.ChevronRight, contentDescription = display("下一頁"))
             }
-            IconButton(onClick = onLast, enabled = page < pageCount - 1, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onLast, enabled = page < pageCount - 1) {
                 Icon(Icons.AutoMirrored.Filled.LastPage, contentDescription = display("最後頁"))
             }
         }
