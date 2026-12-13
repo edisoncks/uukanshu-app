@@ -79,11 +79,7 @@ class DetailViewModel(
         // Chapter-list paging (display-only, see ChapterPaging): page is
         // 0-based and coerced against the live TOC on every load emission,
         // so a shrink/resync can never strand the list on a vanished page.
-        val chapterSort: ChapterSort = ChapterSort.ASC,
         val chapterPage: Int = 0,
-        // In-page row index for the bookmark jump (row 0 = first row of the
-        // page); null scrolls to the chapter controls instead of a row.
-        val scrollChapterRow: Int? = null,
         // Bumped only by user paging actions; the screen scrolls to the
         // chapter controls on change. Load emissions never bump it, so
         // opening the screen never auto-scrolls past the header.
@@ -323,44 +319,15 @@ class DetailViewModel(
     /** Total chapters in the painted list (0 while loading/failed). */
     private fun chapterTotal(): Int = (_ui.value.load as? Load.Ready)?.chapters?.size ?: 0
 
-    fun setChapterSort(sort: ChapterSort) {
-        if (sort == _ui.value.chapterSort) return
-        _ui.update {
-            it.copy(
-                chapterSort = sort, chapterPage = 0, scrollChapterRow = null,
-                scrollSignal = it.scrollSignal + 1,
-            )
-        }
-    }
-
     /** 0-based step navigation (prev/next buttons). */
     fun setChapterPage(page: Int) {
         val next = ChapterPaging.clampPage(page, chapterTotal())
         if (next == _ui.value.chapterPage) return
-        _ui.update {
-            it.copy(
-                chapterPage = next, scrollChapterRow = null,
-                scrollSignal = it.scrollSignal + 1,
-            )
-        }
+        _ui.update { it.copy(chapterPage = next, scrollSignal = it.scrollSignal + 1) }
     }
 
     /** 1-based jump (page dialog / first / last buttons); clamps into range. */
     fun goToPage(page1Based: Int) = setChapterPage(page1Based - 1)
-
-    /** Land on the bookmarked chapter's row under the current sort. */
-    fun jumpToBookmark() {
-        val ready = _ui.value.load as? Load.Ready ?: return
-        val target = continueChapter(ready.chapters) ?: return
-        val index = ChapterPaging.chapterIndex(ready.chapters, _ui.value.chapterSort, target) ?: return
-        _ui.update {
-            it.copy(
-                chapterPage = index / ChapterPaging.PAGE_SIZE,
-                scrollChapterRow = index % ChapterPaging.PAGE_SIZE,
-                scrollSignal = it.scrollSignal + 1,
-            )
-        }
-    }
 
     /** Denominator for the live progress line: manager total when known. */
     fun progressTotal(liveSize: Int): Int =
