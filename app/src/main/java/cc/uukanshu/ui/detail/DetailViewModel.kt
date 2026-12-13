@@ -329,7 +329,6 @@ class DetailViewModel(
     /** 1-based jump (page dialog / first / last buttons); clamps into range. */
     fun goToPage(page1Based: Int) = setChapterPage(page1Based - 1)
 
-
     /** Denominator for the live progress line: manager total when known. */
     fun progressTotal(liveSize: Int): Int =
         when {

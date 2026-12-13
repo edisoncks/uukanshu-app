@@ -60,24 +60,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import cc.uukanshu.core.Display
-import cc.uukanshu.data.convert.T2S
-import cc.uukanshu.data.download.BookDownloadManager
 import cc.uukanshu.data.parse.BookIds
-import cc.uukanshu.data.parse.Parser
-import cc.uukanshu.data.repo.BookRepo
-import cc.uukanshu.data.prefs.Prefs
-import cc.uukanshu.core.Errors
 import cc.uukanshu.ui.vmFactory
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -166,8 +151,8 @@ fun DetailScreen(
             val pageCount = ChapterPaging.pageCount(load.chapters.size)
             val page = ChapterPaging.clampPage(ui.chapterPage, load.chapters.size)
             // Recompositions fire per download/export tick (Ui copy with the
-            // same Load); the slice only changes with list/sort/page, so memo
-            // it instead of re-sorting the full TOC on every tick.
+            // same Load); the slice only changes with list/page, so memo it
+            // instead of re-slicing the full TOC on every tick.
             val pageChapters = remember(load.chapters, page) {
                 ChapterPaging.slice(load.chapters, page)
             }
@@ -340,21 +325,25 @@ fun DetailScreen(
                 }
                 HorizontalDivider()
             }
-            item {
-                ChapterControlsRow(
-                    display = vm::displayTitle,
-                    page = page,
-                    pageCount = pageCount,
-                    onFirst = { vm.goToPage(1) },
-                    onPrev = { vm.setChapterPage(page - 1) },
-                    onNext = { vm.setChapterPage(page + 1) },
-                    onLast = { vm.goToPage(pageCount) },
-                    onJump = {
-                        jumpText = "${page + 1}"
-                        showJumpPage = true
-                    },
-                )
-                HorizontalDivider()
+            // Gated so single-page books get no empty item and no second
+            // divider back-to-back with the header item's divider above.
+            if (pageCount > 1) {
+                item {
+                    ChapterControlsRow(
+                        display = vm::displayTitle,
+                        page = page,
+                        pageCount = pageCount,
+                        onFirst = { vm.goToPage(1) },
+                        onPrev = { vm.setChapterPage(page - 1) },
+                        onNext = { vm.setChapterPage(page + 1) },
+                        onLast = { vm.goToPage(pageCount) },
+                        onJump = {
+                            jumpText = "${page + 1}"
+                            showJumpPage = true
+                        },
+                    )
+                    HorizontalDivider()
+                }
             }
             items(pageChapters, key = { it.pageId }) { c ->
                 Row(
