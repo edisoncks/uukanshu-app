@@ -50,6 +50,7 @@ Author: Example
 
 - The top bar keeps the book title visible while scrolling; back is top-left.
 - **Continue reading** jumps back in; **Download whole book** saves it offline.
+- The chapter list shows 100 chapters per page: switch order with **Ascending/Descending** (Descending page 1 is the newest chapters), tap the page number to jump straight to a page, or tap **Current chapter** to jump to the chapter you left off at.
 - Saved chapters show **✓**; **Share link** sends the book URL to a friend.
 - **Export EPUB** packages the saved (✓) chapters into an EPUB and opens the system share sheet, so you can save it or send it to another reader. Chapters that were not downloaded are not included, and nothing is fetched.
 

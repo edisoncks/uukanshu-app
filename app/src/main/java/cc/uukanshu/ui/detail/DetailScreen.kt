@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,12 +15,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.LastPage
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -32,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
@@ -86,6 +99,13 @@ fun DetailScreen(
         },
     )
     val ui by vm.ui.collectAsState()
+    // Chapter controls are LazyColumn item 1 (header is item 0). The signal
+    // starts at 0 and only user paging actions bump it, so entry never
+    // auto-scrolls past the header (see DetailViewModel.scrollSignal).
+    val listState = rememberLazyListState()
+    LaunchedEffect(ui.scrollSignal) {
+        if (ui.scrollSignal > 0) listState.animateScrollToItem(1)
+    }
     // One-shot share: consume before launching so a recomposition or rotation
     // cannot reopen the chooser; a launch failure becomes a visible error.
     val exportedFile = (ui.export as? DetailViewModel.Export.Ready)?.file
@@ -102,6 +122,13 @@ fun DetailScreen(
     // Destructive and user-confirmed: accepting a shorter online TOC prunes the
     // chapters the site dropped, downloads included (see vm.forceResync).
     var confirmResync by remember { mutableStateOf(false) }
+    var showJumpPage by remember { mutableStateOf(false) }
+    var jumpText by remember { mutableStateOf("") }
+    val jumpPageCount = (ui.load as? DetailViewModel.Load.Ready)
+        ?.let { ChapterPaging.pageCount(it.chapters.size) } ?: 0
+    LaunchedEffect(showJumpPage, jumpPageCount) {
+        if (showJumpPage && jumpPageCount <= 1) showJumpPage = false
+    }
     val barTitle = when (val load = ui.load) {
         is DetailViewModel.Load.Ready -> vm.displayTitle(load.meta.title)
         else -> "…"
@@ -128,7 +155,13 @@ fun DetailScreen(
                 Button({ vm.refresh() }, Modifier.padding(top = 12.dp)) { Text(vm.displayTitle("重試")) }
             }
         }
-        is DetailViewModel.Load.Ready -> LazyColumn(Modifier.fillMaxSize().padding(inner).padding(12.dp)) {
+        is DetailViewModel.Load.Ready -> {
+            // Display-only paging: load.chapters stays the full ascending TOC
+            // (continue/download/export read it whole); only this slice renders.
+            val pageCount = ChapterPaging.pageCount(load.chapters.size)
+            val page = ChapterPaging.clampPage(ui.chapterPage, load.chapters.size)
+            val pageChapters = ChapterPaging.slice(load.chapters, ui.chapterSort, page)
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(inner).padding(12.dp)) {
             item {
                 val m = load.meta
                 if (load.refreshing) {
@@ -297,7 +330,29 @@ fun DetailScreen(
                 }
                 HorizontalDivider()
             }
-            items(load.chapters, key = { it.pageId }) { c ->
+            item {
+                ChapterControlsRow(
+                    display = vm::displayTitle,
+                    sort = ui.chapterSort,
+                    page = page,
+                    pageCount = pageCount,
+                    rangeLabel = pageChapters.minOfOrNull { it.position }
+                        ?.let { lo -> "$lo–${pageChapters.maxOf { it.position }}" },
+                    showBookmarkJump = vm.continueChapter(load.chapters) != null,
+                    onSort = vm::setChapterSort,
+                    onBookmarkJump = vm::jumpToBookmark,
+                    onFirst = { vm.goToPage(1) },
+                    onPrev = { vm.setChapterPage(page - 1) },
+                    onNext = { vm.setChapterPage(page + 1) },
+                    onLast = { vm.goToPage(pageCount) },
+                    onJump = {
+                        jumpText = "${page + 1}"
+                        showJumpPage = true
+                    },
+                )
+                HorizontalDivider()
+            }
+            items(pageChapters, key = { it.pageId }) { c ->
                 Row(
                     Modifier.fillMaxWidth().clickable { onChapter(bookId, c.position, c.pageId) }.padding(vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -326,6 +381,24 @@ fun DetailScreen(
                     }
                 }
                 HorizontalDivider()
+            }
+            if (pageCount > 1) {
+                item {
+                    ChapterPager(
+                        display = vm::displayTitle,
+                        page = page,
+                        pageCount = pageCount,
+                        onFirst = { vm.goToPage(1) },
+                        onPrev = { vm.setChapterPage(page - 1) },
+                        onNext = { vm.setChapterPage(page + 1) },
+                        onLast = { vm.goToPage(pageCount) },
+                        onJump = {
+                            jumpText = "${page + 1}"
+                            showJumpPage = true
+                        },
+                    )
+                }
+            }
             }
         }
         }
@@ -357,6 +430,48 @@ fun DetailScreen(
             },
         )
     }
+
+    if (showJumpPage && jumpPageCount > 1) {
+        val confirmJump: () -> Unit = {
+            jumpText.toIntOrNull()?.let { vm.goToPage(it) }
+            showJumpPage = false
+        }
+        AlertDialog(
+            onDismissRequest = { showJumpPage = false },
+            title = { Text(vm.displayTitle("跳至頁面")) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = jumpText,
+                        onValueChange = { jumpText = it.filter(Char::isDigit).take(6) },
+                        label = { Text(vm.displayTitle("頁面")) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { confirmJump() }),
+                    )
+                    Text(
+                        "1–$jumpPageCount",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = confirmJump, enabled = jumpText.toIntOrNull() != null) {
+                    Text(vm.displayTitle("前往"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showJumpPage = false }) {
+                    Text(vm.displayTitle("取消"))
+                }
+            },
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -383,6 +498,113 @@ private fun DetailTopBar(title: String, backLabel: String, onBack: () -> Unit) {
             },
         )
         HorizontalDivider()
+    }
+}
+
+@Composable
+private fun SortButton(
+    display: (String) -> String,
+    label: String,
+    ascending: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val content: @Composable RowScope.() -> Unit = {
+        Icon(
+            if (ascending) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
+            contentDescription = null,
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(display(label))
+    }
+    if (selected) Button(onClick = onClick, content = content)
+    else OutlinedButton(onClick = onClick, content = content)
+}
+
+/** First/prev/[page label]/next/last. The center label is the jump-dialog entry. */
+@Composable
+private fun ChapterPager(
+    display: (String) -> String,
+    page: Int,
+    pageCount: Int,
+    onFirst: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onLast: () -> Unit,
+    onJump: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row {
+            IconButton(onClick = onFirst, enabled = page > 0) {
+                Icon(Icons.Filled.FirstPage, contentDescription = display("第一頁"))
+            }
+            IconButton(onClick = onPrev, enabled = page > 0) {
+                Icon(Icons.Filled.ChevronLeft, contentDescription = display("上一頁"))
+            }
+        }
+        TextButton(onClick = onJump) {
+            Text("${display("第")} ${page + 1} / $pageCount ${display("頁")}")
+        }
+        Row {
+            IconButton(onClick = onNext, enabled = page < pageCount - 1) {
+                Icon(Icons.Filled.ChevronRight, contentDescription = display("下一頁"))
+            }
+            IconButton(onClick = onLast, enabled = page < pageCount - 1) {
+                Icon(Icons.Filled.LastPage, contentDescription = display("最後頁"))
+            }
+        }
+    }
+}
+
+/**
+ * Sort toggle + page range + bookmark jump, with a compact pager mirror.
+ * Range wording (page slice bounds) deliberately differs from the header's
+ * total/cached counts line above it.
+ */
+@Composable
+private fun ChapterControlsRow(
+    display: (String) -> String,
+    sort: ChapterSort,
+    page: Int,
+    pageCount: Int,
+    rangeLabel: String?,
+    showBookmarkJump: Boolean,
+    onSort: (ChapterSort) -> Unit,
+    onBookmarkJump: () -> Unit,
+    onFirst: () -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onLast: () -> Unit,
+    onJump: () -> Unit,
+) {
+    Column(Modifier.padding(vertical = 4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SortButton(display, "升序", ascending = true, selected = sort == ChapterSort.ASC) {
+                onSort(ChapterSort.ASC)
+            }
+            Spacer(Modifier.width(8.dp))
+            SortButton(display, "降序", ascending = false, selected = sort == ChapterSort.DESC) {
+                onSort(ChapterSort.DESC)
+            }
+            Spacer(Modifier.weight(1f))
+            if (rangeLabel != null) {
+                Text(
+                    rangeLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (showBookmarkJump) {
+                TextButton(onClick = onBookmarkJump) { Text(display("目前章節")) }
+            }
+        }
+        if (pageCount > 1) {
+            ChapterPager(display, page, pageCount, onFirst, onPrev, onNext, onLast, onJump)
+        }
     }
 }
 

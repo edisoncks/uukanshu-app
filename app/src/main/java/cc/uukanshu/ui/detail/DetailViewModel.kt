@@ -76,6 +76,15 @@ class DetailViewModel(
         // 追更 overlay: badge count from Room, cleared by markSeen after paint.
         val newCount: Int = 0,
         val export: Export = Export.Idle,
+        // Chapter-list paging (display-only, see ChapterPaging): page is
+        // 0-based and coerced against the live TOC on every load emission,
+        // so a shrink/resync can never strand the list on a vanished page.
+        val chapterSort: ChapterSort = ChapterSort.ASC,
+        val chapterPage: Int = 0,
+        // Bumped only by user paging actions; the screen scrolls to the
+        // chapter controls on change. Load emissions never bump it, so
+        // opening the screen never auto-scrolls past the header.
+        val scrollSignal: Int = 0,
     )
 
     private val _ui = MutableStateFlow(Ui())
@@ -193,6 +202,7 @@ class DetailViewModel(
                                 refreshing = st.phase == TocState.Phase.Syncing,
                                 canResync = canResyncAfter(st, prev.load),
                             ),
+                            chapterPage = ChapterPaging.clampPage(prev.chapterPage, st.chapters.size),
                         )
                         is TocState.Failed -> prev.copy(load = Load.Failed(st.message))
                     }
@@ -305,6 +315,32 @@ class DetailViewModel(
         val bm = _ui.value.bookmark ?: return false
         if (bm.pageId != 0L) return c.pageId == bm.pageId
         return c.position == bm.position
+    }
+
+    /** Total chapters in the painted list (0 while loading/failed). */
+    private fun chapterTotal(): Int = (_ui.value.load as? Load.Ready)?.chapters?.size ?: 0
+
+    fun setChapterSort(sort: ChapterSort) {
+        if (sort == _ui.value.chapterSort) return
+        _ui.update { it.copy(chapterSort = sort, chapterPage = 0, scrollSignal = it.scrollSignal + 1) }
+    }
+
+    /** 0-based step navigation (prev/next buttons). */
+    fun setChapterPage(page: Int) {
+        val next = ChapterPaging.clampPage(page, chapterTotal())
+        if (next == _ui.value.chapterPage) return
+        _ui.update { it.copy(chapterPage = next, scrollSignal = it.scrollSignal + 1) }
+    }
+
+    /** 1-based jump (page dialog / first / last buttons); clamps into range. */
+    fun goToPage(page1Based: Int) = setChapterPage(page1Based - 1)
+
+    /** Land on the bookmarked chapter's page under the current sort. */
+    fun jumpToBookmark() {
+        val ready = _ui.value.load as? Load.Ready ?: return
+        val target = continueChapter(ready.chapters) ?: return
+        val page = ChapterPaging.pageOfChapter(ready.chapters, _ui.value.chapterSort, target) ?: return
+        _ui.update { it.copy(chapterPage = page, scrollSignal = it.scrollSignal + 1) }
     }
 
     /** Denominator for the live progress line: manager total when known. */
