@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,8 +22,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.LastPage
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
@@ -59,8 +56,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,13 +108,7 @@ fun DetailScreen(
     LaunchedEffect(ui.scrollSignal) {
         if (ui.scrollSignal != handledSignal) {
             handledSignal = ui.scrollSignal
-            if (ui.scrollSignal > 0) {
-                // Rows start at item 2 (header 0, controls 1); a bookmark
-                // jump carries its in-page row, everything else lands on
-                // the controls.
-                val row = ui.scrollChapterRow
-                listState.animateScrollToItem(if (row != null) 2 + row else 1)
-            }
+            if (ui.scrollSignal > 0) listState.animateScrollToItem(1)
         }
     }
     // One-shot share: consume before launching so a recomposition or rotation
@@ -179,8 +168,8 @@ fun DetailScreen(
             // Recompositions fire per download/export tick (Ui copy with the
             // same Load); the slice only changes with list/sort/page, so memo
             // it instead of re-sorting the full TOC on every tick.
-            val pageChapters = remember(load.chapters, ui.chapterSort, page) {
-                ChapterPaging.slice(load.chapters, ui.chapterSort, page)
+            val pageChapters = remember(load.chapters, page) {
+                ChapterPaging.slice(load.chapters, page)
             }
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(inner).padding(12.dp)) {
             item {
@@ -354,14 +343,8 @@ fun DetailScreen(
             item {
                 ChapterControlsRow(
                     display = vm::displayTitle,
-                    sort = ui.chapterSort,
                     page = page,
                     pageCount = pageCount,
-                    rangeLabel = pageChapters.minOfOrNull { it.position }
-                        ?.let { lo -> "$lo–${pageChapters.maxOf { it.position }}" },
-                    showBookmarkJump = vm.continueChapter(load.chapters) != null,
-                    onSort = vm::setChapterSort,
-                    onBookmarkJump = vm::jumpToBookmark,
                     onFirst = { vm.goToPage(1) },
                     onPrev = { vm.setChapterPage(page - 1) },
                     onNext = { vm.setChapterPage(page + 1) },
@@ -524,30 +507,6 @@ private fun DetailTopBar(title: String, backLabel: String, onBack: () -> Unit) {
     }
 }
 
-@Composable
-private fun SortButton(
-    display: (String) -> String,
-    label: String,
-    ascending: Boolean,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-) {
-    val content: @Composable RowScope.() -> Unit = {
-        Icon(
-            if (ascending) Icons.Filled.ArrowUpward else Icons.Filled.ArrowDownward,
-            contentDescription = null,
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(display(label))
-    }
-    val modifier = Modifier.semantics { selected = isSelected }
-    // Compact horizontal padding: the controls row must fit 320dp at large
-    // font scales (bounds-locked by ChapterControlsRowTest).
-    val padding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-    if (isSelected) Button(onClick = onClick, modifier = modifier, contentPadding = padding, content = content)
-    else OutlinedButton(onClick = onClick, modifier = modifier, contentPadding = padding, content = content)
-}
-
 /** First/prev/[page label]/next/last. The center label is the jump-dialog entry. */
 @Composable
 private fun ChapterPager(
@@ -595,57 +554,23 @@ private fun ChapterPager(
 }
 
 /**
- * Sort toggle + page range + bookmark jump, with a compact pager mirror.
- * Range wording (page slice bounds) deliberately differs from the header's
- * total/cached counts line above it.
- *
- * Lines are stacked, not one row: sort buttons, range label, bookmark jump,
- * and the pager together exceed a 320dp screen at 1.3x font scale on a
- * single line. `ChapterControlsRowTest` bounds-locks every label inside the
- * screen width at 320/360/393dp and font scales 1.0/1.3.
+ * Pager mirror above the chapter rows; emits nothing for single-page lists.
+ * `ChapterControlsRowTest` bounds-locks the pager inside the screen width
+ * at 320/360/393dp and font scales 1.0/1.3.
  */
 @Composable
 internal fun ChapterControlsRow(
     display: (String) -> String,
-    sort: ChapterSort,
     page: Int,
     pageCount: Int,
-    rangeLabel: String?,
-    showBookmarkJump: Boolean,
-    onSort: (ChapterSort) -> Unit,
-    onBookmarkJump: () -> Unit,
     onFirst: () -> Unit,
     onPrev: () -> Unit,
     onNext: () -> Unit,
     onLast: () -> Unit,
     onJump: () -> Unit,
 ) {
-    Column(Modifier.padding(vertical = 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SortButton(display, "升序", ascending = true, isSelected = sort == ChapterSort.ASC) {
-                onSort(ChapterSort.ASC)
-            }
-            Spacer(Modifier.width(8.dp))
-            SortButton(display, "降序", ascending = false, isSelected = sort == ChapterSort.DESC) {
-                onSort(ChapterSort.DESC)
-            }
-            Spacer(Modifier.weight(1f))
-            if (rangeLabel != null) {
-                Text(
-                    rangeLabel,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (pageCount > 1) {
-            ChapterPager(display, page, pageCount, onFirst, onPrev, onNext, onLast, onJump)
-        }
-        if (showBookmarkJump) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onBookmarkJump) { Text(display("目前章節")) }
-            }
-        }
+    if (pageCount > 1) {
+        ChapterPager(display, page, pageCount, onFirst, onPrev, onNext, onLast, onJump)
     }
 }
 
