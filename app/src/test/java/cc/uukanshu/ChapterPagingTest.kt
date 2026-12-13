@@ -57,6 +57,10 @@ class ChapterPagingTest {
             ChapterPaging.slice(all, ChapterSort.ASC, 2),
             ChapterPaging.slice(all, ChapterSort.ASC, 99),
         )
+        assertEquals(
+            ChapterPaging.slice(all, ChapterSort.DESC, 2),
+            ChapterPaging.slice(all, ChapterSort.DESC, 99),
+        )
         assertTrue(ChapterPaging.slice(emptyList(), ChapterSort.DESC, 3).isEmpty())
     }
 

@@ -398,6 +398,24 @@ class DetailViewModelTest {
         assertEquals(1, vm.ui.value.chapterPage)
     }
 
+    @Test fun jumpToBookmarkAlreadyOnPageStillSignalsScroll() = runTest {
+        // Already on the bookmark's page: the page stays, but the tap still
+        // scrolls back to the chapter controls (signal bumps).
+        val base = MutableFakeRepo(fresh = testDetail(*ids(250)))
+        val repo = object : RepoApi by base {
+            override fun bookmarkFlow(bookId: String): Flow<BookRepo.Bookmark?> =
+                flowOf(BookRepo.Bookmark(position = 150, pageId = 1150L))
+        }
+        val vm = vm(repo, manager(this))
+        idle()
+        vm.goToPage(2) // chapter 150 lives on 1-based page 2 (index 1)
+        assertEquals(1, vm.ui.value.chapterPage)
+        assertEquals(1, vm.ui.value.scrollSignal)
+        vm.jumpToBookmark()
+        assertEquals(1, vm.ui.value.chapterPage)
+        assertEquals(2, vm.ui.value.scrollSignal)
+    }
+
     @Test fun jumpToBookmarkVanishedChapterIsNoOp() = runTest {
         val base = MutableFakeRepo(fresh = testDetail(*ids(250)))
         val repo = object : RepoApi by base {

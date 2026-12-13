@@ -29,7 +29,7 @@ import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FirstPage
 import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.LastPage
+import androidx.compose.material.icons.automirrored.filled.LastPage
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -53,6 +53,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,8 +104,14 @@ fun DetailScreen(
     // starts at 0 and only user paging actions bump it, so entry never
     // auto-scrolls past the header (see DetailViewModel.scrollSignal).
     val listState = rememberLazyListState()
+    // Seeded with the current signal and only acted on when it changes, so
+    // recreation (rotation) with a retained VM does not re-scroll.
+    var handledSignal by remember { mutableStateOf(ui.scrollSignal) }
     LaunchedEffect(ui.scrollSignal) {
-        if (ui.scrollSignal > 0) listState.animateScrollToItem(1)
+        if (ui.scrollSignal != handledSignal) {
+            handledSignal = ui.scrollSignal
+            if (ui.scrollSignal > 0) listState.animateScrollToItem(1)
+        }
     }
     // One-shot share: consume before launching so a recomposition or rotation
     // cannot reopen the chooser; a launch failure becomes a visible error.
@@ -122,8 +129,8 @@ fun DetailScreen(
     // Destructive and user-confirmed: accepting a shorter online TOC prunes the
     // chapters the site dropped, downloads included (see vm.forceResync).
     var confirmResync by remember { mutableStateOf(false) }
-    var showJumpPage by remember { mutableStateOf(false) }
-    var jumpText by remember { mutableStateOf("") }
+    var showJumpPage by rememberSaveable { mutableStateOf(false) }
+    var jumpText by rememberSaveable { mutableStateOf("") }
     val jumpPageCount = (ui.load as? DetailViewModel.Load.Ready)
         ?.let { ChapterPaging.pageCount(it.chapters.size) } ?: 0
     LaunchedEffect(showJumpPage, jumpPageCount) {
@@ -450,7 +457,9 @@ fun DetailScreen(
                             keyboardType = KeyboardType.Number,
                             imeAction = ImeAction.Done,
                         ),
-                        keyboardActions = KeyboardActions(onDone = { confirmJump() }),
+                        keyboardActions = KeyboardActions(
+                            onDone = { if (jumpText.toIntOrNull() != null) confirmJump() },
+                        ),
                     )
                     Text(
                         "1–$jumpPageCount",
@@ -554,7 +563,7 @@ private fun ChapterPager(
                 Icon(Icons.Filled.ChevronRight, contentDescription = display("下一頁"))
             }
             IconButton(onClick = onLast, enabled = page < pageCount - 1) {
-                Icon(Icons.Filled.LastPage, contentDescription = display("最後頁"))
+                Icon(Icons.AutoMirrored.Filled.LastPage, contentDescription = display("最後頁"))
             }
         }
     }

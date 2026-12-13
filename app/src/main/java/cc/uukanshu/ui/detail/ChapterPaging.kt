@@ -39,13 +39,17 @@ object ChapterPaging {
         return ordered.drop(from).take(PAGE_SIZE)
     }
 
-    /** 0-based page containing [chapter] under [sort], or null when absent. */
+    /**
+     * 0-based page containing [chapter] under [sort], or null when absent.
+     * Matches the ref itself (callers resolve it from the same list), not
+     * just its pageId, so a legacy/duplicate pageId cannot alias a neighbor.
+     */
     fun pageOfChapter(
         chapters: List<Parser.ChapterRef>,
         sort: ChapterSort,
         chapter: Parser.ChapterRef,
     ): Int? {
-        val index = ordered(chapters, sort).indexOfFirst { it.pageId == chapter.pageId }
+        val index = ordered(chapters, sort).indexOf(chapter)
         return if (index < 0) null else index / PAGE_SIZE
     }
 }
