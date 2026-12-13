@@ -6,6 +6,7 @@ import cc.uukanshu.data.download.BookDownloadManager
 import cc.uukanshu.data.export.EpubExporter
 import cc.uukanshu.data.repo.BookRepo
 import cc.uukanshu.di.RepoApi
+import cc.uukanshu.ui.detail.ChapterSort
 import cc.uukanshu.ui.detail.DetailViewModel
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -315,5 +316,123 @@ class DetailViewModelTest {
         val load = vm.ui.value.load
         assertTrue("Ready content must survive flow failures, got $load", load is DetailViewModel.Load.Ready)
         assertEquals(2, (load as DetailViewModel.Load.Ready).chapters.size)
+    }
+
+    private fun ids(n: Int): LongArray = (1..n).map { 1000L + it }.toLongArray()
+
+    @Test fun pagingDefaultsAndLoadNeverBumpsScrollSignal() = runTest {
+        // Entry must not auto-scroll: only user paging actions bump the signal.
+        val repo = MutableFakeRepo(fresh = testDetail(*ids(250)))
+        val vm = vm(repo, manager(this))
+        idle()
+        assertEquals(ChapterSort.ASC, vm.ui.value.chapterSort)
+        assertEquals(0, vm.ui.value.chapterPage)
+        assertEquals(0, vm.ui.value.scrollSignal)
+        vm.refresh()
+        idle()
+        assertEquals(0, vm.ui.value.scrollSignal)
+    }
+
+    @Test fun sortToggleResetsPageAndBumpsSignalOnce() = runTest {
+        val repo = MutableFakeRepo(fresh = testDetail(*ids(250)))
+        val vm = vm(repo, manager(this))
+        idle()
+        vm.goToPage(3)
+        assertEquals(2, vm.ui.value.chapterPage)
+        assertEquals(1, vm.ui.value.scrollSignal)
+        vm.setChapterSort(ChapterSort.DESC)
+        assertEquals(ChapterSort.DESC, vm.ui.value.chapterSort)
+        assertEquals(0, vm.ui.value.chapterPage)
+        assertEquals(null, vm.ui.value.scrollChapterRow)
+        assertEquals(2, vm.ui.value.scrollSignal)
+        vm.setChapterSort(ChapterSort.DESC) // same sort: full no-op
+        assertEquals(2, vm.ui.value.scrollSignal)
+    }
+
+    @Test fun goToPageClampsAndSamePageIsNoOp() = runTest {
+        val repo = MutableFakeRepo(fresh = testDetail(*ids(250)))
+        val vm = vm(repo, manager(this))
+        idle()
+        vm.goToPage(999)
+        assertEquals(2, vm.ui.value.chapterPage)
+        assertEquals(1, vm.ui.value.scrollSignal)
+        vm.goToPage(3) // already on the clamped page
+        assertEquals(1, vm.ui.value.scrollSignal)
+        vm.goToPage(0) // clamps to page 1 (0-based 0)
+        assertEquals(0, vm.ui.value.chapterPage)
+        assertEquals(2, vm.ui.value.scrollSignal)
+        vm.goToPage(-5) // clamps to the same page 1: no-op
+        assertEquals(2, vm.ui.value.scrollSignal)
+    }
+
+    @Test fun refreshShrinkClampsThePage() = runTest {
+        // On the last page of 250, a resync to 120 chapters must land on the
+        // new last page (index 1), never strand on the vanished index 2.
+        val repo = MutableFakeRepo(fresh = testDetail(*ids(250)))
+        val vm = vm(repo, manager(this))
+        idle()
+        vm.goToPage(3)
+        assertEquals(2, vm.ui.value.chapterPage)
+        repo.fresh = testDetail(*ids(120))
+        vm.refresh()
+        idle()
+        val load = vm.ui.value.load as DetailViewModel.Load.Ready
+        assertEquals(120, load.chapters.size)
+        assertEquals(1, vm.ui.value.chapterPage)
+    }
+
+    @Test fun jumpToBookmarkLandsOnItsPageInBothSorts() = runTest {
+        // Chapter 150: ASC page 1 (index 149); DESC page 1 (index 100).
+        val base = MutableFakeRepo(fresh = testDetail(*ids(250)))
+        val repo = object : RepoApi by base {
+            override fun bookmarkFlow(bookId: String): Flow<BookRepo.Bookmark?> =
+                flowOf(BookRepo.Bookmark(position = 150, pageId = 1150L))
+        }
+        val vm = vm(repo, manager(this))
+        idle()
+        vm.jumpToBookmark()
+        assertEquals(1, vm.ui.value.chapterPage)
+        // Chapter 150 is index 149 ascending: in-page row 49 of page 1.
+        assertEquals(49, vm.ui.value.scrollChapterRow)
+        assertEquals(1, vm.ui.value.scrollSignal)
+        vm.setChapterSort(ChapterSort.DESC)
+        assertEquals(0, vm.ui.value.chapterPage)
+        assertEquals(null, vm.ui.value.scrollChapterRow)
+        vm.jumpToBookmark()
+        assertEquals(1, vm.ui.value.chapterPage)
+        // Descending index of chapter 150 is 100: first row of page 1.
+        assertEquals(0, vm.ui.value.scrollChapterRow)
+    }
+
+    @Test fun jumpToBookmarkAlreadyOnPageStillSignalsScroll() = runTest {
+        // Already on the bookmark's page: the page stays, but the tap still
+        // scrolls back to the chapter controls (signal bumps).
+        val base = MutableFakeRepo(fresh = testDetail(*ids(250)))
+        val repo = object : RepoApi by base {
+            override fun bookmarkFlow(bookId: String): Flow<BookRepo.Bookmark?> =
+                flowOf(BookRepo.Bookmark(position = 150, pageId = 1150L))
+        }
+        val vm = vm(repo, manager(this))
+        idle()
+        vm.goToPage(2) // chapter 150 lives on 1-based page 2 (index 1)
+        assertEquals(1, vm.ui.value.chapterPage)
+        assertEquals(1, vm.ui.value.scrollSignal)
+        vm.jumpToBookmark()
+        assertEquals(1, vm.ui.value.chapterPage)
+        assertEquals(49, vm.ui.value.scrollChapterRow)
+        assertEquals(2, vm.ui.value.scrollSignal)
+    }
+
+    @Test fun jumpToBookmarkVanishedChapterIsNoOp() = runTest {
+        val base = MutableFakeRepo(fresh = testDetail(*ids(250)))
+        val repo = object : RepoApi by base {
+            override fun bookmarkFlow(bookId: String): Flow<BookRepo.Bookmark?> =
+                flowOf(BookRepo.Bookmark(position = 1, pageId = 9999L))
+        }
+        val vm = vm(repo, manager(this))
+        idle()
+        vm.jumpToBookmark()
+        assertEquals(0, vm.ui.value.chapterPage)
+        assertEquals(0, vm.ui.value.scrollSignal)
     }
 }
