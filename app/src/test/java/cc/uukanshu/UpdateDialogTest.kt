@@ -57,4 +57,28 @@ class UpdateDialogTest {
         compose.onNodeWithText("改用瀏覽器下載").performClick()
         assertEquals("the fallback must reach the browser", 1, opened)
     }
+
+    @Test fun visibleWithNothingToRenderDismissesItself() {
+        // visible=true with no branch to render must never be a silent no-op
+        // (#59): the dialog closes itself through the normal dismiss path.
+        var dismissed = 0
+        compose.setContent {
+            MaterialTheme(colorScheme = AppTheme.paperScheme()) {
+                UpdateDialog(
+                    ui = UpdateViewModel.Ui(visible = true),
+                    display = { it },
+                    onDownload = {},
+                    onInstall = {},
+                    onCancelDownload = {},
+                    onSkip = {},
+                    onDismiss = { dismissed++ },
+                    onRetry = {},
+                    onBrowser = {},
+                    onOpenUnknownSources = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        assertEquals("an empty visible state must dismiss itself", 1, dismissed)
+    }
 }
