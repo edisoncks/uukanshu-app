@@ -101,10 +101,9 @@ class SiteApi(
      * blocks the single-flight lane while doing no network I/O. A total
      * deadline bounds the whole policy so no single call can wedge the lane
      * (interactive 90s, bulk 60s — see companion). The deadline surfaces as
-     * an [java.io.IOException] timeout (never
-     * [kotlinx.coroutines.TimeoutCancellationException]) so callers render
-     * Error/retry instead of treating it as coroutine cancel and wedging in
-     * Loading; genuine cancel still propagates as [CancellationException].
+     * an [java.io.IOException] timeout so callers render Error/retry instead
+     * of treating it as coroutine cancel and wedging in Loading; genuine
+     * cancel still propagates as [CancellationException].
      */
     @Throws(IOException::class, CancellationException::class)
     private suspend fun send(
@@ -139,8 +138,6 @@ class SiteApi(
                     }
                     throwIfBlocked(responseBody)
                     return@withTimeoutOrNull responseBody
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: NonRetryable) {
                     throw e.failure
                 } catch (e: IOException) {
