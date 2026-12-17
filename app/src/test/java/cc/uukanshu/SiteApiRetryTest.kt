@@ -165,4 +165,31 @@ class SiteApiRetryTest {
         job.join()
         assertTrue("genuine cancel must propagate as cancel", sawCancel && job.isCancelled)
     }
+
+    @Test fun outerWithTimeoutStaysCancelNotSocketTimeout() = runBlocking {
+        // A caller's withTimeout is cancellation from outside this call, not
+        // SiteApi's own deadline: send() must not rebrand it as
+        // SocketTimeoutException("timed out after <our deadline>ms").
+        val gate = UukanshuGate()
+        val hanging = OkHttpClient.Builder()
+            .addInterceptor(Interceptor {
+                java.util.concurrent.CountDownLatch(1).await()
+                throw IOException("unreachable")
+            })
+            .build()
+        val api = SiteApi(hanging, hanging, gate, interactiveDeadlineMs = 60_000L)
+        try {
+            kotlinx.coroutines.withTimeout(500L) { api.get("https://uukanshu.cc/book/1/") }
+            fail("expected the caller's timeout to fire")
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            // expected: caller cancellation propagates as-is
+        } catch (e: IOException) {
+            fail("caller timeout must not become a network timeout: $e")
+        }
+        // The interrupted attempt must release the single-flight gate.
+        var fastCalls = 0
+        val fast = SiteApi(clientFor(200, "ok") { fastCalls++ }, clientFor(200, "ok") {}, gate)
+        fast.get("https://uukanshu.cc/book/1/")
+        assertEquals(1, fastCalls)
+    }
 }
