@@ -28,32 +28,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.paging.Pager
-import androidx.paging.PagingConfig
-import androidx.paging.PagingData
-import androidx.paging.cachedIn
 import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.compose.itemKey
 import cc.uukanshu.CATEGORIES
 import cc.uukanshu.core.Errors
-import cc.uukanshu.core.Display
-import cc.uukanshu.data.convert.T2S
-import cc.uukanshu.data.paging.BookPagingSource
-import cc.uukanshu.data.parse.Parser
-import cc.uukanshu.data.repo.BookRepo
-import cc.uukanshu.data.prefs.Prefs
 import cc.uukanshu.ui.vmFactory
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(onBook: (String) -> Unit) {
