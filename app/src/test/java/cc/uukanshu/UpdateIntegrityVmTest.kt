@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -398,6 +399,64 @@ class UpdateIntegrityVmTest {
         assertEquals(0, launched.get())
         assertFalse(vm.ui.value.installing)
         assertEquals(Errors.friendly(UpdateDownloader.ApkFailure.INCOMPLETE), vm.ui.value.error)
+    }
+
+    @Test fun `install file-probe throw releases guard and shows error`() = runTest(main.dispatcher) {
+        // A throw from the file probe (e.g. SecurityException) used to escape
+        // the VM scope with installing=true forever, wedging the dialog with
+        // no armed control. The guard must release and the error must surface.
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val file = File.createTempFile("uukanshu-integ-throw", ".apk").also { it.writeBytes(good) }
+        val base = FakeDl(file)
+        var failProbe = false
+        val dl = object : ApkDownloader by base {
+            override fun apkFile(info: UpdateInfo): File {
+                if (failProbe) throw SecurityException("storage unavailable")
+                return base.apkFile(info)
+            }
+        }
+        val launched = AtomicInteger(0)
+        val vm = vmFor(info(5L, sha(good)), dl, launched)
+        vm.manualCheck()
+        await()
+        assertTrue("precondition: exact-size file satisfies already-have", vm.ui.value.fileReady)
+
+        failProbe = true
+        vm.install()
+        await()
+        assertEquals("no installer handoff may fire", 0, launched.get())
+        assertFalse("the guard must be released", vm.ui.value.installing)
+        assertNotNull("the probe failure must surface in the dialog", vm.ui.value.error)
+        assertTrue("the dialog must remain visible", vm.ui.value.visible)
+        vm.dismiss()
+        assertFalse("the dialog must be dismissible again", vm.ui.value.visible)
+        file.delete()
+    }
+
+    @Test fun `startDownload file-probe throw releases guard and shows error`() = runTest(main.dispatcher) {
+        // Same wedge guard on the download-start path: a throw before enqueue
+        // must clear downloading and surface the error instead of escaping.
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val file = File.createTempFile("uukanshu-start-throw", ".apk")
+        val base = FakeDl(file)
+        var failProbe = false
+        val dl = object : ApkDownloader by base {
+            override fun apkFile(info: UpdateInfo): File {
+                if (failProbe) throw SecurityException("storage unavailable")
+                return base.apkFile(info)
+            }
+        }
+        val vm = vmFor(info(5L, sha(good)), dl)
+        vm.manualCheck()
+        await()
+        failProbe = true
+        vm.startDownload()
+        assertTrue("the guard is claimed synchronously", vm.ui.value.downloading)
+        await()
+        assertEquals("nothing may be enqueued", 0, base.enqueueCalls)
+        assertFalse("the guard must be released", vm.ui.value.downloading)
+        assertNotNull("the probe failure must surface", vm.ui.value.error)
+        file.delete()
     }
 
     @Test fun `dm mismatch error maps via Errors`() = runTest(main.dispatcher) {

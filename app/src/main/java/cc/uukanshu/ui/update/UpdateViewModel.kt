@@ -461,73 +461,86 @@ class UpdateViewModel(
                 needsUnknownSources = false)
         }
         viewModelScope.launch(ioDispatcher) {
-            // Already-have check first: a complete APK on disk skips
-            // straight to install even when the unknown-sources permission
-            // was revoked since (install() needs no gate of its own).
-            val apkFile = downloader.apkFile(info)
-            if (UpdateDownloader.isCompleteIO(apkFile, info.size, info.sha256)) {
-                withContext(Dispatchers.Main) {
-                    _ui.update { it.copy(downloading = false, fileReady = true, downloadSucceeded = false) }
-                }
-                return@launch
-            }
-            if (!UpdateDownloader.canInstall(app)) {
-                withContext(Dispatchers.Main) {
-                    _ui.update { it.copy(downloading = false, needsUnknownSources = true) }
-                }
-                return@launch
-            }
-            val pending = UpdateDownloadRecord(info)
             try {
-                // Write before enqueue so a process death in the enqueue/ID window
-                // can rediscover the matching DownloadManager request.
-                prefs.setUpdateDownloadRecord(pending)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    _ui.update { it.copy(downloading = false, error = Errors.friendly(e)) }
+                // Already-have check first: a complete APK on disk skips
+                // straight to install even when the unknown-sources permission
+                // was revoked since (install() needs no gate of its own).
+                val apkFile = downloader.apkFile(info)
+                if (UpdateDownloader.isCompleteIO(apkFile, info.size, info.sha256)) {
+                    withContext(Dispatchers.Main) {
+                        _ui.update { it.copy(downloading = false, fileReady = true, downloadSucceeded = false) }
+                    }
+                    return@launch
                 }
-                return@launch
-            }
-            val id = try {
-                downloader.enqueue(info)
+                if (!UpdateDownloader.canInstall(app)) {
+                    withContext(Dispatchers.Main) {
+                        _ui.update { it.copy(downloading = false, needsUnknownSources = true) }
+                    }
+                    return@launch
+                }
+                val pending = UpdateDownloadRecord(info)
+                try {
+                    // Write before enqueue so a process death in the enqueue/ID window
+                    // can rediscover the matching DownloadManager request.
+                    prefs.setUpdateDownloadRecord(pending)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        _ui.update { it.copy(downloading = false, error = Errors.friendly(e)) }
+                    }
+                    return@launch
+                }
+                val id = try {
+                    downloader.enqueue(info)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    withContext(Dispatchers.Main) {
+                        _ui.update {
+                            it.copy(downloading = false, error = Errors.friendly(e), downloadId = null)
+                        }
+                    }
+                    return@launch
+                }
+                if (id == -1L) {
+                    clearDownloadRecord(pending)
+                    withContext(Dispatchers.Main) {
+                        _ui.update { it.copy(downloading = false, fileReady = true, downloadSucceeded = false) }
+                    }
+                    return@launch
+                }
+                val record = pending.copy(downloadId = id)
+                try {
+                    prefs.setUpdateDownloadRecord(record)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The pending record is still sufficient to rediscover this request.
+                    Log.w(TAG, "Could not persist enqueued download id", e)
+                }
+                withContext(Dispatchers.Main) {
+                    if (!_ui.value.downloading) {
+                        viewModelScope.launch(ioDispatcher) {
+                            downloader.cancel(id)
+                            clearDownloadRecord(record)
+                        }
+                        return@withContext
+                    }
+                    _ui.update { it.copy(downloadId = id) }
+                    observeDownload(id, info)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                // A throw before enqueue (file probes, permission check) must
+                // release the guard and surface the failure instead of escaping
+                // the ViewModel scope with downloading=true forever.
                 withContext(Dispatchers.Main) {
                     _ui.update {
                         it.copy(downloading = false, error = Errors.friendly(e), downloadId = null)
                     }
                 }
-                return@launch
-            }
-            if (id == -1L) {
-                clearDownloadRecord(pending)
-                withContext(Dispatchers.Main) {
-                    _ui.update { it.copy(downloading = false, fileReady = true, downloadSucceeded = false) }
-                }
-                return@launch
-            }
-            val record = pending.copy(downloadId = id)
-            try {
-                prefs.setUpdateDownloadRecord(record)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The pending record is still sufficient to rediscover this request.
-                Log.w(TAG, "Could not persist enqueued download id", e)
-            }
-            withContext(Dispatchers.Main) {
-                if (!_ui.value.downloading) {
-                    viewModelScope.launch(ioDispatcher) {
-                        downloader.cancel(id)
-                        clearDownloadRecord(record)
-                    }
-                    return@withContext
-                }
-                _ui.update { it.copy(downloadId = id) }
-                observeDownload(id, info)
             }
         }
     }
@@ -558,56 +571,58 @@ class UpdateViewModel(
         }
         if (!canStartInstall(prev.installing)) return
         viewModelScope.launch {
-            // Last integrity gate before the installer: size + DM receipt as
-            // before, plus the release sha256 when shipped. Hashing reads the
-            // whole APK — ioDispatcher, never Main; `downloadSucceeded` is
-            // snapshotted on Main so the gate sees one consistent state.
-            // `apkFile()` runs on IO (getExternalFilesDir does disk I/O).
-            // Pre-fire re-stat narrows the snapshot→install race window;
-            // it does not close it (installer fd race remains).
-            val receipt = _ui.value.downloadSucceeded
-            val gate = withContext(ioDispatcher) {
-                val file = downloader.apkFile(info)
-                val state = UpdateDownloader.apkStateIO(file, info.size, info.sha256, receipt)
-                Triple(file, state, if (file.exists()) file.length() else 0L)
-            }
-            if (gate.second != UpdateDownloader.ApkState.Ready) {
-                val failure = UpdateDownloader.apkGateFailure(gate.second, info.sha256, info.size, gate.third)
-                _ui.update {
-                    it.copy(
-                        fileReady = false,
-                        installing = false,
-                        error = Errors.friendly(failure),
-                    )
-                }
-                return@launch
-            }
-            val nowLen = withContext(ioDispatcher) {
-                val f = gate.first
-                if (f.exists()) f.length() else 0L
-            }
-            if (nowLen != gate.third) {
-                _ui.update {
-                    it.copy(
-                        fileReady = false,
-                        installing = false,
-                        error = Errors.friendly(UpdateDownloader.ApkFailure.INCOMPLETE),
-                    )
-                }
-                return@launch
-            }
-            // Firing the installer can throw (no handler, FileProvider
-            // misconfiguration, install blocked): surface it in the dialog,
-            // never crash the app out of an update tap.
             try {
-                launcher.start(UpdateDownloader.installIntent(app, gate.first))
-                _ui.update { it.copy(installing = false) }
-            } catch (e: Exception) {
-                if (e is CancellationException) {
-                    _ui.update { it.copy(installing = false) }
-                    throw e
+                // Last integrity gate before the installer: size + DM receipt as
+                // before, plus the release sha256 when shipped. Hashing reads the
+                // whole APK — ioDispatcher, never Main; `downloadSucceeded` is
+                // snapshotted on Main so the gate sees one consistent state.
+                // `apkFile()` runs on IO (getExternalFilesDir does disk I/O).
+                // Pre-fire re-stat narrows the snapshot→install race window;
+                // it does not close it (installer fd race remains).
+                val receipt = _ui.value.downloadSucceeded
+                val gate = withContext(ioDispatcher) {
+                    val file = downloader.apkFile(info)
+                    val state = UpdateDownloader.apkStateIO(file, info.size, info.sha256, receipt)
+                    Triple(file, state, if (file.exists()) file.length() else 0L)
                 }
-                _ui.update { it.copy(installing = false, error = Errors.friendly(e)) }
+                if (gate.second != UpdateDownloader.ApkState.Ready) {
+                    val failure = UpdateDownloader.apkGateFailure(gate.second, info.sha256, info.size, gate.third)
+                    _ui.update {
+                        it.copy(
+                            fileReady = false,
+                            error = Errors.friendly(failure),
+                        )
+                    }
+                    return@launch
+                }
+                val nowLen = withContext(ioDispatcher) {
+                    val f = gate.first
+                    if (f.exists()) f.length() else 0L
+                }
+                if (nowLen != gate.third) {
+                    _ui.update {
+                        it.copy(
+                            fileReady = false,
+                            error = Errors.friendly(UpdateDownloader.ApkFailure.INCOMPLETE),
+                        )
+                    }
+                    return@launch
+                }
+                // Firing the installer can throw (no handler, FileProvider
+                // misconfiguration, install blocked): surface it in the dialog,
+                // never crash the app out of an update tap.
+                launcher.start(UpdateDownloader.installIntent(app, gate.first))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The file probes can throw before the gate has a verdict;
+                // without this catch the exception escaped the ViewModel scope
+                // and left installing=true forever (dialog with no control).
+                _ui.update { it.copy(error = Errors.friendly(e)) }
+            } finally {
+                // Single release point for the guard: success, gate failure,
+                // error, cancellation and even an Error all end here.
+                _ui.update { it.copy(installing = false) }
             }
         }
     }
