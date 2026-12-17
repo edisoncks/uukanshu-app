@@ -590,6 +590,7 @@ class UpdateViewModel(
                     _ui.update {
                         it.copy(
                             fileReady = false,
+                            installing = false,
                             error = Errors.friendly(failure),
                         )
                     }
@@ -603,6 +604,7 @@ class UpdateViewModel(
                     _ui.update {
                         it.copy(
                             fileReady = false,
+                            installing = false,
                             error = Errors.friendly(UpdateDownloader.ApkFailure.INCOMPLETE),
                         )
                     }
