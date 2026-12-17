@@ -182,8 +182,11 @@ class SiteApiRetryTest {
         try {
             kotlinx.coroutines.withTimeout(500L) { api.get("https://uukanshu.cc/book/1/") }
             fail("expected the caller's timeout to fire")
-        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-            // expected: caller cancellation propagates as-is
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            assertTrue(
+                "outer timeout must surface as TimeoutCancellationException, got $e",
+                e is kotlinx.coroutines.TimeoutCancellationException,
+            )
         } catch (e: IOException) {
             fail("caller timeout must not become a network timeout: $e")
         }
