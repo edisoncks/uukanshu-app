@@ -6,12 +6,11 @@ import cc.uukanshu.core.HttpStatusException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -102,10 +101,9 @@ class SiteApi(
      * blocks the single-flight lane while doing no network I/O. A total
      * deadline bounds the whole policy so no single call can wedge the lane
      * (interactive 90s, bulk 60s — see companion). The deadline surfaces as
-     * an [java.io.IOException] timeout (never [TimeoutCancellationException])
-     * so callers render Error/retry instead of treating it as coroutine cancel
-     * and wedging in Loading; genuine cancel still propagates as
-     * [CancellationException].
+     * an [java.io.IOException] timeout so callers render Error/retry instead
+     * of treating it as coroutine cancel and wedging in Loading; genuine
+     * cancel still propagates as [CancellationException].
      */
     @Throws(IOException::class, CancellationException::class)
     private suspend fun send(
@@ -118,45 +116,43 @@ class SiteApi(
         val http = if (bulk) bulkClient else client
         val deadline = if (bulk) bulkDeadlineMs else interactiveDeadlineMs
         var last: IOException? = null
-        try {
-            return withTimeout(deadline) {
-                repeat(3) { attempt ->
-                    coroutineContext.ensureActive()
-                    try {
-                        val body: String = gate.withPermit {
-                            withContext(ioDispatcher) {
-                                runInterruptible {
-                                    http.newCall(call).execute().use { res ->
-                                        val code = res.code
-                                        if (code == 408 || code == 429 || code >= 500) {
-                                            throw HttpStatusException(code, label)
-                                        }
-                                        // Deterministic client errors never heal on retry: fail
-                                        // fast instead of burning backoff delays.
-                                        if (!res.isSuccessful) throw NonRetryable(HttpStatusException(code, label))
-                                        res.body?.string() ?: throw IOException(emptyBodyMessage)
+        val body = withTimeoutOrNull(deadline) {
+            repeat(3) { attempt ->
+                coroutineContext.ensureActive()
+                try {
+                    val responseBody: String = gate.withPermit {
+                        withContext(ioDispatcher) {
+                            runInterruptible {
+                                http.newCall(call).execute().use { res ->
+                                    val code = res.code
+                                    if (code == 408 || code == 429 || code >= 500) {
+                                        throw HttpStatusException(code, label)
                                     }
+                                    // Deterministic client errors never heal on retry: fail
+                                    // fast instead of burning backoff delays.
+                                    if (!res.isSuccessful) throw NonRetryable(HttpStatusException(code, label))
+                                    res.body?.string() ?: throw IOException(emptyBodyMessage)
                                 }
                             }
                         }
-                        throwIfBlocked(body)
-                        return@withTimeout body
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: NonRetryable) {
-                        throw e.failure
-                    } catch (e: IOException) {
-                        last = e
-                        if (attempt < 2) delay(1500L * (attempt + 1))
                     }
+                    throwIfBlocked(responseBody)
+                    return@withTimeoutOrNull responseBody
+                } catch (e: NonRetryable) {
+                    throw e.failure
+                } catch (e: IOException) {
+                    last = e
+                    if (attempt < 2) delay(1500L * (attempt + 1))
                 }
-                throw IOException("$failurePrefix: $last")
             }
-        } catch (e: TimeoutCancellationException) {
-            // Deadline hit: network failure, not coroutine cancel. Map to IOException
-            // so ViewModels render Error/retry instead of dying cancelled in Loading.
-            throw java.net.SocketTimeoutException("timed out after ${deadline}ms for $label")
+            throw IOException("$failurePrefix: $last")
         }
+        // Deadline hit: network failure, not coroutine cancel. Map to IOException
+        // so ViewModels render Error/retry instead of dying cancelled in Loading.
+        // withTimeoutOrNull returns null only for its own deadline; a caller's
+        // timeout or cancellation still throws CancellationException and propagates.
+        return body
+            ?: throw java.net.SocketTimeoutException("timed out after ${deadline}ms for $label")
     }
 
     private val titleRe =
