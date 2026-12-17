@@ -37,6 +37,8 @@ fun UpdateDialog(
 ) {
     if (!ui.visible) return
     val info = ui.info
+    // Branch set mirrors hasRenderableState() (UpdateDecisions.kt), which
+    // reopen() uses to decide whether the dialog has anything to show.
 
     when {
         ui.checking -> AlertDialog(
