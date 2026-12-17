@@ -306,7 +306,10 @@ class UpdateViewModel(
 
     /** Reopen the dialog from the "new version" banner after dismissing. */
     fun reopen() {
-        _ui.update { it.copy(visible = true) }
+        // visible=true is a promise that UpdateDialog has a branch to render.
+        // Refuse it when there is nothing to show (no offer, error, check or
+        // up-to-date note), so a stale caller cannot open an invisible dialog.
+        _ui.update { if (it.hasRenderableState()) it.copy(visible = true) else it }
     }
 
     fun skipVersion() {

@@ -10,6 +10,7 @@ import cc.uukanshu.ui.update.canStartCheck
 import cc.uukanshu.ui.update.canStartInstall
 import cc.uukanshu.ui.update.canStartSkip
 import cc.uukanshu.ui.update.classifyDownloadSuccess
+import cc.uukanshu.ui.update.hasRenderableState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -207,5 +208,20 @@ class UpdateDecisionsTest {
             Errors.friendly(UpdateDownloader.ApkFailure.CHECKSUM_MISMATCH),
             after.error,
         )
+    }
+
+    // -- visible/renderable invariant ------------------------------------
+
+    @Test fun `ui with no renderable branch is not renderable`() {
+        assertFalse(UpdateViewModel.Ui().hasRenderableState())
+        // visible alone promises a dialog; with no branch it would paint nothing.
+        assertFalse(UpdateViewModel.Ui(visible = true).hasRenderableState())
+    }
+
+    @Test fun `each dialog branch makes the state renderable`() {
+        assertTrue(UpdateViewModel.Ui(checking = true).hasRenderableState())
+        assertTrue(UpdateViewModel.Ui(upToDate = true).hasRenderableState())
+        assertTrue(UpdateViewModel.Ui(info = info()).hasRenderableState())
+        assertTrue(UpdateViewModel.Ui(error = "失敗").hasRenderableState())
     }
 }

@@ -92,6 +92,16 @@ fun classifyDownloadSuccess(
     )
 }
 
+/**
+ * Whether the dialog has a branch it can render. `visible = true` is only
+ * meaningful when this holds: [UpdateDialog] keys every rendered dialog off
+ * these fields, so a visible state without any of them would paint nothing.
+ * [UpdateViewModel.reopen] consults the same rule so it cannot produce that
+ * state.
+ */
+fun UpdateViewModel.Ui.hasRenderableState(): Boolean =
+    checking || upToDate || info != null || error != null
+
 /** The terminal `Ui` transition for each [DownloadSuccess] outcome. */
 fun applyDownloadSuccess(ui: UpdateViewModel.Ui, outcome: DownloadSuccess): UpdateViewModel.Ui =
     when (outcome) {

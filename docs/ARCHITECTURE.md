@@ -316,6 +316,10 @@ behind `ApkDownloader`, `VersionCompare`, `JsonMini`) and `ui/update/`
   install surfaces as a dialog error instead of a crash. A complete file
   already on disk skips straight to install. The system "install unknown apps"
   grant is required once and is prompted for.
+- `visible` is a promise that the dialog has something to render: `reopen`
+  refuses a state with no branch (no offer, error, check, or up-to-date note),
+  and `UpdateDialog` dismisses itself through the normal callback if an empty
+  visible state ever appears — a visible dialog is never a silent no-op.
 - A skipped version stops auto-prompts but stays re-openable from Settings; a
   **visible** failed check — the manual one; an automatic failure stays silent by
   design — offers the browser download as a fallback, including when no release

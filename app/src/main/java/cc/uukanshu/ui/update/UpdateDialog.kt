@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
@@ -190,6 +191,13 @@ fun UpdateDialog(
                     }
                 },
             )
+        }
+
+        else -> {
+            // visible=true with nothing to render would be a silent no-op.
+            // Close it through the normal dismiss path so the flag cannot
+            // stay set without a dialog on screen.
+            LaunchedEffect(Unit) { onDismiss() }
         }
     }
 }

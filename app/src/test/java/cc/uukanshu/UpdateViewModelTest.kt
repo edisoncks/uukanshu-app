@@ -404,4 +404,33 @@ class UpdateViewModelTest {
         assertFalse(vm.ui.value.visible)
         assertEquals(0, enqueued.get())
     }
+
+    @Test fun reopenWithNothingToRenderStaysHidden() = runTest(main.dispatcher) {
+        // visible=true is a promise that the dialog has a branch to render
+        // (#59). A fresh VM has none; a dismissed failed check clears the only
+        // one, so reopen must be a no-op rather than an invisible dialog.
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val failing = object : ReleaseFetcher {
+            override fun fetchLatest(): UpdateInfo = throw java.io.IOException("offline")
+        }
+        val vm = UpdateViewModel(
+            app, MutableFakePrefs(), failing, FakeApkDownloader(),
+            ioDispatcher = main.dispatcher,
+        )
+        vm.reopen()
+        main.dispatcher.scheduler.advanceUntilIdle()
+        assertFalse("fresh VM has nothing to render", vm.ui.value.visible)
+
+        vm.manualCheck()
+        main.dispatcher.scheduler.advanceUntilIdle()
+        assertTrue("precondition: a failed manual check shows the dialog", vm.ui.value.visible)
+        assertNotNull("precondition: the failure is the rendered branch", vm.ui.value.error)
+        vm.dismiss()
+        assertFalse(vm.ui.value.visible)
+        assertNull("dismiss clears the error branch", vm.ui.value.error)
+
+        vm.reopen()
+        main.dispatcher.scheduler.advanceUntilIdle()
+        assertFalse("nothing left to render; reopen must stay hidden", vm.ui.value.visible)
+    }
 }
