@@ -49,7 +49,9 @@ Common scopes in this repo: `home`, `search`, `detail`, `reader`, `library`,
 - Location: `app/src/test/java/cc/uukanshu/` (JVM, runs in `mise run test`);
   instrumented tests in `app/src/androidTest/` (need an emulator). List the JVM
   tests with `ls app/src/test/java/cc/uukanshu/` — [DEVELOPMENT.md](DEVELOPMENT.md#test)
-  explains how the suite is organised.
+  explains how the suite is organised. CI runs the JVM suite and lint on pushes
+  and PRs; instrumented `MigrationTest` is a manual pre-release gate — see
+  [RELEASING.md](RELEASING.md).
 - JVM includes Robolectric (Room in-memory DAO, DataStore prefs) — first run
   downloads the SDK sandbox (~200MB).
 - What they cover, by area: parse/scrape fixtures, Traditional → Simplified,

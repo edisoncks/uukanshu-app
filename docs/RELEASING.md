@@ -20,16 +20,22 @@ End users never need this — they install and update from the
   chat, docs, or shell history).
 - No local keystore is needed for official releases. A repo-root
   `release.keystore` (from `mise run setup-signing`) is dev-only.
+- Before pushing a release tag or dispatching a prerelease, run the
+  instrumented migration gate on an emulator or device:
+  `./gradlew connectedDebugAndroidTest` (see
+  [DEVELOPMENT.md](DEVELOPMENT.md#test)). PR CI runs JVM tests and lint but not
+  this emulator-only data-level Room migration check.
 
 ## Workflow hardening
 
-`.github/workflows/release.yml` pins every action (`actions/checkout`,
-`actions/upload-artifact`, `actions/download-artifact`, and `jdx/mise-action`)
-to a full commit SHA with its release tag as a comment. Bump a pin by resolving
-the new tag to its commit SHA and updating both the SHA and the comment; never
-use a mutable tag. The workflow token defaults to `contents: read`: the `build`
-job that holds the signing secrets cannot push tags or publish releases, and
-only the `publish` job gets `contents: write`.
+Every workflow in `.github/workflows/` pins each action it uses
+(`actions/checkout`, `actions/upload-artifact`, `actions/download-artifact`,
+and `jdx/mise-action`) to a full commit SHA with its release tag as a comment.
+Bump a pin by resolving the new tag to its commit SHA and updating both the
+SHA and the comment; never use a mutable tag. The release workflow token
+defaults to `contents: read`: the `build` job that holds the signing secrets
+cannot push tags or publish releases, and only the `publish` job gets
+`contents: write`.
 
 ## Release steps (official, via CI)
 

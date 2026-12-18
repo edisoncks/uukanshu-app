@@ -1,0 +1,59 @@
+name: ci
+
+# Push and PR checks: JVM unit tests and Android lint.
+# Instrumented MigrationTest needs an emulator and is a manual release gate
+# (see docs/DEVELOPMENT.md#test and docs/RELEASING.md).
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5
+
+      - name: Install Android SDK (project-local)
+        run: mise run setup-android
+
+      # Gradle resolves the release signingConfig at configuration time, even
+      # for unit tests and lint; CI has no production key, so use the local
+      # dev key (gitignored, never used for an official release).
+      - name: Generate local dev signing key
+        run: mise run setup-signing
+
+      - name: Clear stale Kotlin daemon locks
+        run: rm -f ~/.local/share/kotlin/daemon/*.run
+
+      - name: Unit tests
+        run: mise run test
+
+      - name: Unit tests green
+        run: |
+          set -e
+          python3 - <<'EOF'
+          import glob, xml.etree.ElementTree as ET
+          files = glob.glob('app/build/test-results/testDebugUnitTest/*.xml')
+          assert files, 'no test result XML found'
+          t = f = e = 0
+          for x in files:
+              r = ET.parse(x).getroot()
+              t += int(r.get('tests', 0)); f += int(r.get('failures', 0)); e += int(r.get('errors', 0))
+          print(f'tests={t} failures={f} errors={e}')
+          assert t > 0 and f == 0 and e == 0, 'unit tests are not green'
+          EOF
+
+      - name: Android lint
+        run: mise exec -- ./gradlew lintDebug
