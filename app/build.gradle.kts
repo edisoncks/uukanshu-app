@@ -18,7 +18,7 @@ android {
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Single source of truth for `uukanshu-{version}.apk`.
-        versionName = "1.2.31"
+        versionName = "1.2.32"
         // Derived (not manual) so code/name cannot drift: 1.0.36 -> 1000036.
         // Monotonic from the legacy 34, so side-load updates never see a downgrade.
         // Never hand-edit versionCode.
