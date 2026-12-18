@@ -44,6 +44,7 @@ class BookRepo(
     private suspend fun touchBook(bookId: String, now: Long) {
         dbWrite.withLock { db.books().touch(bookId, now) }
     }
+
     override suspend fun category(categoryId: Int, page: Int): List<Parser.BookItem> =
         withContext(ioDispatcher) {
             val html = site.get("${Parser.BASE}/class_${categoryId}_${page}.html")

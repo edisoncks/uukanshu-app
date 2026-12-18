@@ -68,6 +68,55 @@ class BookRepoTouchLockTest {
         val updatedAt = db.bookDao.row?.updatedAt ?: 0L
         assertTrue("progress touch was overwritten by stale TOC replace: updatedAt=$updatedAt", updatedAt > 500L)
     }
+
+    @Test fun downloadCleanupTouchDuringTocReplaceIsNotOverwritten() = runTest {
+        val db = FakeAppDb()
+        db.bookDao.row = BookEntity("1", "T", "A", "", "", "", updatedAt = 500L)
+        db.chapterDao.chapterRows = listOf(
+            ChapterEntity("1", 1, 1L, "c1", "https://uukanshu.cc/book/1/1.html", content = "x"),
+            ChapterEntity("1", 2, 2L, "c2", "https://uukanshu.cc/book/1/2.html", content = "y"),
+        )
+        db.chapterDao.cachedIds = listOf(1L, 2L)
+        db.chapterDao.cachedCountValue = 2
+        val cachedCountEntered = CompletableDeferred<Unit>()
+        val releaseCachedCount = CompletableDeferred<Unit>()
+        db.chapterDao.onCachedCount = {
+            cachedCountEntered.complete(Unit)
+            releaseCachedCount.await()
+        }
+        val replaceEntered = CompletableDeferred<Unit>()
+        val releaseReplace = CompletableDeferred<Unit>()
+        var replaceCalls = 0
+        db.onReplaceToc = {
+            replaceCalls++
+            if (replaceCalls == 2) {
+                replaceEntered.complete(Unit)
+                releaseReplace.await()
+            }
+        }
+        val html = tocHtml()
+        val site = object : SiteGateway {
+            override suspend fun get(url: String): String = html
+            override suspend fun search(keyword: String): String = ""
+        }
+        val repo = BookRepo(site, db, ioDispatcher = StandardTestDispatcher(testScheduler))
+
+        val downloadJob = launch { repo.downloadAll("1") { _, _ -> } }
+        cachedCountEntered.await()
+        val detailJob = launch { repo.detail("1") }
+        replaceEntered.await()
+        // Let the cleanup touch run: with the lock it waits for the refresh,
+        // without the lock it writes before the stale replace overwrites it.
+        releaseCachedCount.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        releaseReplace.complete(Unit)
+        testScheduler.advanceUntilIdle()
+        downloadJob.join()
+        detailJob.join()
+
+        val updatedAt = db.bookDao.row?.updatedAt ?: 0L
+        assertTrue("cleanup touch was overwritten by stale TOC replace: updatedAt=$updatedAt", updatedAt > 500L)
+    }
 }
 
 private class FakeAppDb : AppDb() {
@@ -125,9 +174,15 @@ private class FakeBookDao : BookDao {
 }
 
 private class FakeChapterDao : ChapterDao {
+    var chapterRows: List<ChapterEntity> = emptyList()
+    var cachedIds: List<Long> = emptyList()
+    var cachedCountValue: Int = 0
+    var onCachedCount: suspend () -> Unit = {}
+
     override suspend fun countByBook(bookId: String): Int = 2
 
-    override suspend fun chapters(bookId: String): List<ChapterEntity> = emptyList()
+    override suspend fun chapters(bookId: String): List<ChapterEntity> =
+        chapterRows.filter { it.bookId == bookId }
 
     override fun cachedPositionsFlow(bookId: String): Flow<List<Long>> = flowOf(emptyList())
 
@@ -142,7 +197,10 @@ private class FakeChapterDao : ChapterDao {
     override suspend fun updateContent(bookId: String, pageId: Long, content: String) =
         error("unused")
 
-    override suspend fun cachedCount(bookId: String): Int = 0
+    override suspend fun cachedCount(bookId: String): Int {
+        onCachedCount()
+        return cachedCountValue
+    }
 
     override suspend fun metas(bookId: String): List<ChapterMetaRef> = error("unused")
 
@@ -156,7 +214,7 @@ private class FakeChapterDao : ChapterDao {
 
     override suspend fun deleteByPageIds(bookId: String, pageIds: List<Long>) = error("unused")
 
-    override suspend fun cachedPageIds(bookId: String): List<Long> = error("unused")
+    override suspend fun cachedPageIds(bookId: String): List<Long> = cachedIds
 
     override suspend fun cachedMeta(bookId: String): List<ChapterMetaRef> = error("unused")
 
