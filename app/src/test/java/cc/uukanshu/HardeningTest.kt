@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -94,6 +95,14 @@ class HardeningTest {
         } catch (e: CancellationException) {
             assertEquals("stop", e.message)
         }
+    }
+
+    @Test fun catchOrLogKeepsLastGoodValueOnLaterFailure() = runBlocking {
+        val values = flow {
+            emit(true)
+            throw IOException("later read failed")
+        }.catchOrLog("Test", "simplified", false).toList()
+        assertEquals(listOf(true), values)
     }
 
     // -- Parser: single id normalization ------------------------------------
