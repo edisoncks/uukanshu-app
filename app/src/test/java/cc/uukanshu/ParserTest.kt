@@ -1,9 +1,11 @@
 package cc.uukanshu
 
+import cc.uukanshu.core.ChapterParseException
 import cc.uukanshu.data.parse.Parser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class ParserTest {
@@ -268,6 +270,21 @@ class ParserTest {
         )
         assertEquals("https://uukanshu.cc/book/18957/10921502.html", c.prevUrl)
         assertEquals("https://uukanshu.cc/book/18957/10921508.html", c.nextUrl)
+    }
+
+    @Test fun chapterWithoutBodyThrowsTypedParseFailure() {
+        val html = """
+            <html><body><h1>T</h1><div class="other">no chapter body</div></body></html>
+        """.trimIndent()
+        try {
+            Parser.parseChapter(html, "https://uukanshu.cc/book/1/2.html")
+            fail("expected ChapterParseException")
+        } catch (e: ChapterParseException) {
+            assertEquals(
+                "could not find chapter content on the page (is this a chapter URL?)",
+                e.message,
+            )
+        }
     }
 
     @Test fun bookUrlToleratesQueryAndFragment() {

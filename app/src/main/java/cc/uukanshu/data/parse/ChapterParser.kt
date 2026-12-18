@@ -1,5 +1,6 @@
 package cc.uukanshu.data.parse
 
+import cc.uukanshu.core.ChapterParseException
 import org.jsoup.Jsoup
 
 /**
@@ -55,9 +56,7 @@ object ChapterParser {
         }
 
         val bodyRaw = bodyRe.find(page)?.groupValues?.getOrNull(1)
-            ?: throw IllegalArgumentException(
-                "could not find chapter content on the page (is this a chapter URL?)",
-            )
+            ?: throw ChapterParseException()
         var body = bodyRaw.split(muluSplitRe, limit = 2)[0]
         body = scriptRe.replace(body, "")
         body = brRe.replace(body, "\n")
