@@ -21,6 +21,16 @@ End users never need this — they install and update from the
 - No local keystore is needed for official releases. A repo-root
   `release.keystore` (from `mise run setup-signing`) is dev-only.
 
+## Workflow hardening
+
+`.github/workflows/release.yml` pins every action (`actions/checkout`,
+`actions/upload-artifact`, `actions/download-artifact`, and `jdx/mise-action`)
+to a full commit SHA with its release tag as a comment. Bump a pin by resolving
+the new tag to its commit SHA and updating both the SHA and the comment; never
+use a mutable tag. The workflow token defaults to `contents: read`: the `build`
+job that holds the signing secrets cannot push tags or publish releases, and
+only the `publish` job gets `contents: write`.
+
 ## Release steps (official, via CI)
 
 ### 1. Bump the version
@@ -108,10 +118,10 @@ the workflow's job guard.
    ```
 
    It refuses an input without a suffix, a non-default branch, an existing tag
-   or a missing notes file. It creates the annotated tag from the notes file
-   (the tag message is what `gh release create` publishes), then tests, builds
-   with the production key, verifies the contract + signer fingerprint and
-   publishes with `--prerelease --latest=false`.
+   or a missing notes file. It tests, builds with the production key and
+   verifies the contract + signer fingerprint; the publish job then creates the
+   annotated tag from the notes file (the tag message is what `gh release create`
+   publishes) and publishes with `--prerelease --latest=false`.
 3. **Approve the `production` environment** when prompted, then confirm the
    release: exactly one asset `uukanshu-X.Y.Z-rc.1.apk`, an exposed digest, and
    `latest=false`.
