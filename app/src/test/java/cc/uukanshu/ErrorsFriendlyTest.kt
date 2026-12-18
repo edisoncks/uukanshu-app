@@ -2,6 +2,7 @@ package cc.uukanshu
 
 import cc.uukanshu.core.BookDeletedDuringDownloadException
 import cc.uukanshu.core.BookNotCachedException
+import cc.uukanshu.core.ChapterParseException
 import cc.uukanshu.core.CloudflareBlockedException
 import cc.uukanshu.core.EmptyChapterListException
 import cc.uukanshu.core.Errors
@@ -27,6 +28,7 @@ class ErrorsFriendlyTest {
         assertEquals("暫時被網站阻擋，請稍後再試或切換網路", Errors.friendly(CloudflareBlockedException()))
         assertEquals("章節列表為空，請稍後再試", Errors.friendly(EmptyChapterListException()))
         assertEquals("章節列表為空，請稍後再試", Errors.friendly(TocShrunkException(cached = 100, fresh = 3)))
+        assertEquals("章節內容讀取失敗，請重試或稍後再試", Errors.friendly(ChapterParseException()))
         assertEquals("下載中書籍已被刪除", Errors.friendly(BookDeletedDuringDownloadException()))
         assertEquals("書籍不存在或已被刪除，請重新加入書架", Errors.friendly(BookNotCachedException()))
         assertEquals("尚未下載任何章節，請先下載", Errors.friendly(NoDownloadedChaptersException()))

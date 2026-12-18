@@ -21,6 +21,10 @@ class CloudflareBlockedException :
 class EmptyChapterListException :
     java.io.IOException("empty chapter list — try again later")
 
+/** Chapter page had no readable content block (layout change or non-chapter URL). */
+class ChapterParseException :
+    java.io.IOException("could not find chapter content on the page (is this a chapter URL?)")
+
 /**
  * Fresh TOC shrank vs cache: truncated parse, not a real deletion.
  * Thrown by `BookRepo.detail` before touching the DB; keyed by type in
@@ -81,6 +85,7 @@ object Errors {
         when (e) {
             is CloudflareBlockedException -> return "暫時被網站阻擋，請稍後再試或切換網路"
             is TocShrunkException, is EmptyChapterListException -> return "章節列表為空，請稍後再試"
+            is ChapterParseException -> return "章節內容讀取失敗，請重試或稍後再試"
             is BookDeletedDuringDownloadException -> return "下載中書籍已被刪除"
             is DownloadIncompleteException -> return "章節列表在下載中變動，請再點一次下載整本"
             is BookNotCachedException -> return "書籍不存在或已被刪除，請重新加入書架"
