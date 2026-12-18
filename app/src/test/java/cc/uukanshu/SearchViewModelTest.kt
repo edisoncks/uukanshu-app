@@ -297,4 +297,14 @@ class SearchViewModelTest {
         assertTrue("expected Success despite pref failure, got $ui", ui is SearchViewModel.Ui.Success)
         assertEquals(false, ui.simplified)
     }
+
+    @Test fun liveSimplifiedCollectorFollowsStoredAndToggledValue() = runTest {
+        val prefs = MutableFakePrefs(simplified = true)
+        val vm = SearchViewModel(MutableFakeRepo(), prefs, T2S())
+        main.dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(true, vm.ui.value.simplified)
+        prefs.setSimplified(false)
+        main.dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(false, vm.ui.value.simplified)
+    }
 }

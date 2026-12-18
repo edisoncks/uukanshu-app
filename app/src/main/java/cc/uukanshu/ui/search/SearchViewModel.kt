@@ -9,7 +9,6 @@ import cc.uukanshu.data.parse.Parser
 import cc.uukanshu.di.PrefsApi
 import cc.uukanshu.di.RepoApi
 import cc.uukanshu.core.Errors
-import cc.uukanshu.ui.firstOrLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
@@ -77,10 +76,6 @@ class SearchViewModel(
     private val queries = MutableStateFlow(0 to "")
 
     init {
-        viewModelScope.launch {
-            val simplified = prefs.simplified.firstOrLog(TAG, "simplified", false)
-            _ui.update { it.withSimplified(simplified) }
-        }
         // Settings owns the toggle now: follow it live so results
         // re-render when the user flips Simplified/Traditional there.
         viewModelScope.launch {

@@ -14,7 +14,6 @@ import cc.uukanshu.data.parse.Parser
 import cc.uukanshu.di.RepoApi
 import cc.uukanshu.di.PrefsApi
 import cc.uukanshu.data.prefs.Prefs
-import cc.uukanshu.ui.firstOrLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -65,11 +64,6 @@ class HomeViewModel(
     fun consumePendingTop(key: String): Boolean = pendingTop.remove(key)
 
     init {
-        viewModelScope.launch {
-            val simplified = prefs.simplified.firstOrLog(TAG, "simplified", false)
-            val theme = prefs.theme.firstOrLog(TAG, "theme", Prefs.SYSTEM)
-            _ui.update { it.copy(simplified = simplified, theme = theme) }
-        }
         // Settings tab owns the toggles now: follow DataStore so the list
         // re-renders when the user flips Simplified/Theme there.
         viewModelScope.launch {
