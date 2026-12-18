@@ -231,7 +231,9 @@ UI (ViewModels)
   because a DownloadManager id is device-local and must not be restored onto
   another device. Everything UI-visible is a `Flow`, so a change in Settings
   re-renders every screen live. A failed read or write is logged and must never
-  escape a check or leave a tap guard stuck.
+  escape a check or leave a tap guard stuck: `ui/PrefsSupport.kt` provides the
+  shared `firstOrLog` / `catchOrLog` / `writeOrLog` guards, and a screen's
+  primary load never runs behind a pref seed.
 - **Text transform** (`data/convert/`, `core/Display.kt`): one conversion rule,
   applied at render time by every screen, error text included, so no screen can
   mix scripts while the rest follow the toggle.

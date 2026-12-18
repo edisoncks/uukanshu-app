@@ -13,12 +13,12 @@ import cc.uukanshu.di.RepoApi
 import cc.uukanshu.di.PrefsApi
 import cc.uukanshu.data.repo.TocSource
 import cc.uukanshu.data.repo.TocState
+import cc.uukanshu.ui.firstOrLog
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
@@ -96,10 +96,13 @@ class DetailViewModel(
     private val tocSource = TocSource(repo)
 
     init {
+        // Pref seed runs beside the load, not before it: a DataStore read
+        // failure must never leave the screen on Loading with no retry.
         viewModelScope.launch {
-            _ui.update { it.copy(simplified = prefs.simplified.first()) }
-            refresh()
+            val simplified = prefs.simplified.firstOrLog(TAG, "simplified", false)
+            _ui.update { it.copy(simplified = simplified) }
         }
+        refresh()
         // Live 追更 badge: Room source of truth, clears via markSeen below.
         viewModelScope.launch {
             try {

@@ -46,6 +46,8 @@ import cc.uukanshu.ui.update.UpdateViewModel
 
 private data class Tab(val route: String, val label: String, val icon: @Composable () -> Unit)
 
+private const val TAG = "AppShell"
+
 /**
  * App shell: bottom nav (4 tabs) + full-screen detail/reader + shared
  * update dialog overlay. Container is created once in MainActivity and
@@ -55,8 +57,12 @@ private data class Tab(val route: String, val label: String, val icon: @Composab
 fun UukanshuApp(container: AppContainer, app: Application) {
     val prefs = remember { container.prefs }
     val t2s = remember { container.t2s }
-    val simplified by prefs.simplified.collectAsState(initial = false)
-    val theme by prefs.theme.collectAsState(initial = Prefs.SYSTEM)
+    val simplified by remember(prefs) {
+        prefs.simplified.catchOrLog(TAG, "simplified", false)
+    }.collectAsState(initial = false)
+    val theme by remember(prefs) {
+        prefs.theme.catchOrLog(TAG, "theme", Prefs.SYSTEM)
+    }.collectAsState(initial = Prefs.SYSTEM)
     fun display(raw: String): String = Display.text(t2s, raw, simplified)
 
     AppTheme(theme = theme) {

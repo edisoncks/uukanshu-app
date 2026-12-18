@@ -12,6 +12,8 @@ import cc.uukanshu.core.Errors
 import cc.uukanshu.data.net.BulkFetch
 import cc.uukanshu.data.repo.TocSource
 import cc.uukanshu.data.repo.TocState
+import cc.uukanshu.ui.firstOrLog
+import cc.uukanshu.ui.writeOrLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +22,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private const val TAG = "ReaderVM"
 
 class ReaderViewModel(
     private val repo: RepoApi,
@@ -130,20 +134,47 @@ class ReaderViewModel(
     private var prefetchJob: Job? = null
     // Last raw chapter for no-network language re-render.
     private var currentRaw: Parser.ChapterContent? = null
+    // Main-confined: keys the user already toggled before the seed resolved,
+    // so a slow seed cannot overwrite a newer choice (see init).
+    private val touchedPrefs = mutableSetOf<String>()
 
     init {
+        // Pref seeds run beside the load, not before it: a DataStore read
+        // failure must not leave Ui.Loading with no retry. Each key seeds in
+        // its own coroutine so one slow read cannot delay the others.
+        seedPref("simplified", { prefs.simplified.firstOrLog(TAG, "simplified", false) }) { v ->
+            if (v != _simplified.value) applySimplified(v)
+        }
+        seedPref("fontScale", { prefs.fontScale.firstOrLog(TAG, "fontScale", Prefs.FONT_DEFAULT) }) {
+            _fontScale.value = it
+        }
+        seedPref("theme", { prefs.theme.firstOrLog(TAG, "theme", Prefs.SYSTEM) }) {
+            _theme.value = it
+        }
+        seedPref("readerFont", { prefs.readerFont.firstOrLog(TAG, "readerFont", Prefs.READER_FONT_SANS) }) {
+            _readerFont.value = it
+        }
+        seedPref("lineScale", { prefs.lineScale.firstOrLog(TAG, "lineScale", Prefs.LINE_DEFAULT) }) {
+            _lineScale.value = it
+        }
+        seedPref("paraScale", { prefs.paraScale.firstOrLog(TAG, "paraScale", Prefs.PARA_DEFAULT) }) {
+            _paraScale.value = it
+        }
+        // Single collector + tocGen invalidation: a late emit from the
+        // cancelled run is dropped by generation check, so it can only
+        // touch totals/book title via the current run, never stale content.
+        revalidateToc()
+        load(startPosition)
+    }
+
+    /**
+     * Seeds one pref without gating the load. A key the user already toggled
+     * before this read resolved wins over the seed ([touchedPrefs]).
+     */
+    private fun <T> seedPref(key: String, read: suspend () -> T, apply: (T) -> Unit) {
         viewModelScope.launch {
-            _simplified.value = prefs.simplified.first()
-            _fontScale.value = prefs.fontScale.first()
-            _theme.value = prefs.theme.first()
-            _readerFont.value = prefs.readerFont.first()
-            _lineScale.value = prefs.lineScale.first()
-            _paraScale.value = prefs.paraScale.first()
-            // Single collector + tocGen invalidation: a late emit from the
-            // cancelled run is dropped by generation check, so it can only
-            // touch totals/book title via the current run, never stale content.
-            revalidateToc()
-            load(startPosition)
+            val value = read()
+            if (key !in touchedPrefs) apply(value)
         }
     }
 
@@ -171,6 +202,17 @@ class ReaderViewModel(
     private fun render(raw: Parser.ChapterContent, simplified: Boolean): Triple<String, String, String> =
         if (simplified) Triple(t2s.convert(raw.book), t2s.convert(raw.title), t2s.convert(raw.text))
         else Triple(raw.book, raw.title, raw.text)
+
+    /** Publishes the language toggle and re-renders the painted chapter without refetching. */
+    private fun applySimplified(v: Boolean) {
+        _simplified.value = v
+        val raw = currentRaw
+        val cur = _ui.value
+        if (raw != null && cur is Ui.Content) {
+            val (book, title, text) = render(raw, v)
+            _ui.value = cur.copy(book = book, title = title, text = text)
+        }
+    }
 
     /**
      * Cancel + relaunch the one producer. The reset to Loading makes
@@ -416,18 +458,15 @@ class ReaderViewModel(
     /** Idempotent set for radio/switch rows: tapping the active option is a no-op. */
     fun setSimplified(v: Boolean) {
         if (v == _simplified.value) return
+        touchedPrefs += "simplified"
         // Compute and publish synchronously on the caller (Main) thread:
         // two rapid taps must toggle twice, never read the same stale value.
-        _simplified.value = v
+        applySimplified(v)
         val raw = currentRaw
-        // Re-render current chapter without refetch or reload.
-        val cur = _ui.value
-        if (raw != null && cur is Ui.Content) {
-            val (book, title, text) = render(raw, v)
-            _ui.value = cur.copy(book = book, title = title, text = text)
-        }
         viewModelScope.launch {
-            prefs.setSimplified(v)
+            writeOrLog(TAG, "setSimplified") { prefs.setSimplified(v) }
+            // Reload even when the pref write failed: the tap already changed
+            // the local render mode, so the painted chapter must match it.
             if (raw == null) load(_ui.value.position)
         }
     }
@@ -441,8 +480,9 @@ class ReaderViewModel(
         // taps both read the old scale and lose one step.
         val next = Prefs.coerceFontScale(v)
         if (next == _fontScale.value) return
+        touchedPrefs += "fontScale"
         _fontScale.value = next
-        viewModelScope.launch { prefs.setFontScale(next) }
+        writePref("setFontScale") { prefs.setFontScale(next) }
     }
 
     fun display(raw: String): String =
@@ -452,31 +492,40 @@ class ReaderViewModel(
     fun setTheme(mode: String) {
         val next = Prefs.normalizeTheme(mode)
         if (next == _theme.value) return
+        touchedPrefs += "theme"
         _theme.value = next
-        viewModelScope.launch { prefs.setTheme(next) }
+        writePref("setTheme") { prefs.setTheme(next) }
     }
 
     /** Idempotent set for font segmented buttons. */
     fun setReaderFont(v: String) {
         val next = Prefs.normalizeReaderFont(v)
         if (next == _readerFont.value) return
+        touchedPrefs += "readerFont"
         _readerFont.value = next
-        viewModelScope.launch { prefs.setReaderFont(next) }
+        writePref("setReaderFont") { prefs.setReaderFont(next) }
     }
 
     /** Absolute set for the line-height Slider: coerced, idempotent. Main read-modify-write like setFontScale. */
     fun setLineScale(v: Float) {
         val next = Prefs.coerceLineScale(v)
         if (next == _lineScale.value) return
+        touchedPrefs += "lineScale"
         _lineScale.value = next
-        viewModelScope.launch { prefs.setLineScale(next) }
+        writePref("setLineScale") { prefs.setLineScale(next) }
     }
 
     /** Absolute set for the paragraph-spacing Slider: coerced, idempotent. Main read-modify-write like setFontScale. */
     fun setParaScale(v: Float) {
         val next = Prefs.coerceParaScale(v)
         if (next == _paraScale.value) return
+        touchedPrefs += "paraScale"
         _paraScale.value = next
-        viewModelScope.launch { prefs.setParaScale(next) }
+        writePref("setParaScale") { prefs.setParaScale(next) }
+    }
+
+    /** Pref writes stay on Main and log failure; one must never escape as a crash. */
+    private fun writePref(what: String, block: suspend () -> Unit) {
+        viewModelScope.launch { writeOrLog(TAG, what, block) }
     }
 }

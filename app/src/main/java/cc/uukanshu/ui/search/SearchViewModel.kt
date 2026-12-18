@@ -2,22 +2,25 @@ package cc.uukanshu.ui.search
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.util.Log
 import cc.uukanshu.core.Display
 import cc.uukanshu.data.convert.T2S
 import cc.uukanshu.data.parse.Parser
 import cc.uukanshu.di.PrefsApi
 import cc.uukanshu.di.RepoApi
 import cc.uukanshu.core.Errors
+import cc.uukanshu.ui.firstOrLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+private const val TAG = "SearchVM"
 
 class SearchViewModel(
     private val repo: RepoApi,
@@ -75,12 +78,19 @@ class SearchViewModel(
 
     init {
         viewModelScope.launch {
-            _ui.update { it.withSimplified(prefs.simplified.first()) }
+            val simplified = prefs.simplified.firstOrLog(TAG, "simplified", false)
+            _ui.update { it.withSimplified(simplified) }
         }
         // Settings owns the toggle now: follow it live so results
         // re-render when the user flips Simplified/Traditional there.
         viewModelScope.launch {
-            prefs.simplified.collect { v -> _ui.update { it.withSimplified(v) } }
+            try {
+                prefs.simplified.collect { v -> _ui.update { it.withSimplified(v) } }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "simplified collect failed", e)
+            }
         }
         // flatMapLatest is still experimental; the opt-in sits on this launch so
         // the rest of the class stays on stable API only.

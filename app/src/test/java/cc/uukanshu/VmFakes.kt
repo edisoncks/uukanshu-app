@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -41,6 +42,8 @@ class MutableFakeRepo(
     var libraryFlowFailure: Exception? = null,
     var checkAllFailure: Exception? = null,
     var checkAllResult: BookRepo.CheckAllResult = BookRepo.CheckAllResult(0, 0, 0),
+    var deleteFailure: Exception? = null,
+    var clearFailure: Exception? = null,
 ) : RepoApi {
     val savedProgress = mutableListOf<Triple<String, Int, Long>>()
     val savedContent = mutableListOf<Triple<String, Long, String>>()
@@ -123,9 +126,11 @@ class MutableFakeRepo(
         downloadAllCalls++
     }
     override suspend fun deleteBook(bookId: String) {
+        deleteFailure?.let { throw it }
         deleted += bookId
     }
     override suspend fun clearAll() {
+        clearFailure?.let { throw it }
         cleared++
     }
 }
@@ -205,6 +210,83 @@ class MutableFakePrefs(
     override suspend fun clearUpdateDownloadRecord(expected: UpdateDownloadRecord) {
         val current = _updateDownloadRecord.value ?: return
         if (current.sameRequestAs(expected)) _updateDownloadRecord.value = null
+    }
+}
+
+/** Prefs fake whose named reads/writes fail with an IOException (DataStore failure injection). */
+class ThrowingPrefs(
+    private val base: MutableFakePrefs = MutableFakePrefs(),
+    private val failingReads: Set<String> = emptySet(),
+    private val failingWrites: Set<String> = emptySet(),
+) : PrefsApi by base {
+    private fun <T> read(name: String, upstream: Flow<T>): Flow<T> =
+        if (name in failingReads) flow<T> { throw java.io.IOException("$name read failed") } else upstream
+
+    private fun failWrite(name: String) {
+        if (name in failingWrites) throw java.io.IOException("$name write failed")
+    }
+
+    override val simplified: Flow<Boolean> = read("simplified", base.simplified)
+    override val fontScale: Flow<Float> = read("fontScale", base.fontScale)
+    override val theme: Flow<String> = read("theme", base.theme)
+    override val readerFont: Flow<String> = read("readerFont", base.readerFont)
+    override val lineScale: Flow<Float> = read("lineScale", base.lineScale)
+    override val paraScale: Flow<Float> = read("paraScale", base.paraScale)
+    override val lastUpdateCheck: Flow<Long> = read("lastUpdateCheck", base.lastUpdateCheck)
+    override val skippedVersion: Flow<String?> = read("skippedVersion", base.skippedVersion)
+    override val updateDownloadRecord: Flow<UpdateDownloadRecord?> =
+        read("updateDownloadRecord", base.updateDownloadRecord)
+    override val autoBookCheckEnabled: Flow<Boolean> =
+        read("autoBookCheckEnabled", base.autoBookCheckEnabled)
+    override val lastBookCheck: Flow<Long> = read("lastBookCheck", base.lastBookCheck)
+
+    override suspend fun setSimplified(v: Boolean) {
+        failWrite("setSimplified")
+        base.setSimplified(v)
+    }
+    override suspend fun setFontScale(v: Float) {
+        failWrite("setFontScale")
+        base.setFontScale(v)
+    }
+    override suspend fun setTheme(v: String) {
+        failWrite("setTheme")
+        base.setTheme(v)
+    }
+    override suspend fun setReaderFont(v: String) {
+        failWrite("setReaderFont")
+        base.setReaderFont(v)
+    }
+    override suspend fun setLineScale(v: Float) {
+        failWrite("setLineScale")
+        base.setLineScale(v)
+    }
+    override suspend fun setParaScale(v: Float) {
+        failWrite("setParaScale")
+        base.setParaScale(v)
+    }
+    override suspend fun setLastUpdateCheck(now: Long) {
+        failWrite("setLastUpdateCheck")
+        base.setLastUpdateCheck(now)
+    }
+    override suspend fun setSkippedVersion(v: String?) {
+        failWrite("setSkippedVersion")
+        base.setSkippedVersion(v)
+    }
+    override suspend fun setUpdateDownloadRecord(record: UpdateDownloadRecord?) {
+        failWrite("setUpdateDownloadRecord")
+        base.setUpdateDownloadRecord(record)
+    }
+    override suspend fun clearUpdateDownloadRecord(expected: UpdateDownloadRecord) {
+        failWrite("clearUpdateDownloadRecord")
+        base.clearUpdateDownloadRecord(expected)
+    }
+    override suspend fun setAutoBookCheckEnabled(v: Boolean) {
+        failWrite("setAutoBookCheckEnabled")
+        base.setAutoBookCheckEnabled(v)
+    }
+    override suspend fun setLastBookCheck(now: Long) {
+        failWrite("setLastBookCheck")
+        base.setLastBookCheck(now)
     }
 }
 
