@@ -34,6 +34,17 @@ class BookRepo(
 ) : cc.uukanshu.di.RepoApi {
     /** Serializes TOC replace vs single-row writes so concurrent refreshes can't regress size. */
     private val dbWrite = Mutex()
+
+    /**
+     * Bumps shelf order under [dbWrite]. [fetchDetail] reads the whole book row
+     * and writes it back via `replaceToc`, so an unlocked touch could be
+     * overwritten by that stale read. Progress rows live in another table and
+     * do not need the lock.
+     */
+    private suspend fun touchBook(bookId: String, now: Long) {
+        dbWrite.withLock { db.books().touch(bookId, now) }
+    }
+
     override suspend fun category(categoryId: Int, page: Int): List<Parser.BookItem> =
         withContext(ioDispatcher) {
             val html = site.get("${Parser.BASE}/class_${categoryId}_${page}.html")
@@ -253,7 +264,7 @@ class BookRepo(
         withContext(ioDispatcher) {
             val now = System.currentTimeMillis()
             db.progress().upsert(ProgressEntity(bookId, position, pageId, now))
-            Errors.suppressExceptCancel { db.books().touch(bookId, now) }
+            Errors.suppressExceptCancel { touchBook(bookId, now) }
         }
     }
 
@@ -453,7 +464,7 @@ class BookRepo(
             runCatching {
                 withContext(NonCancellable + ioDispatcher) {
                     val cached = db.chapters().cachedCount(bookId)
-                    if (cached > 0) db.books().touch(bookId, System.currentTimeMillis())
+                    if (cached > 0) touchBook(bookId, System.currentTimeMillis())
                 }
             }
         }
