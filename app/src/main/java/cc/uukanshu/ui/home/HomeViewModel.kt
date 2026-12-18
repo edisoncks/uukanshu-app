@@ -66,12 +66,9 @@ class HomeViewModel(
 
     init {
         viewModelScope.launch {
-            _ui.update {
-                it.copy(
-                    simplified = prefs.simplified.firstOrLog(TAG, "simplified", false),
-                    theme = prefs.theme.firstOrLog(TAG, "theme", Prefs.SYSTEM),
-                )
-            }
+            val simplified = prefs.simplified.firstOrLog(TAG, "simplified", false)
+            val theme = prefs.theme.firstOrLog(TAG, "theme", Prefs.SYSTEM)
+            _ui.update { it.copy(simplified = simplified, theme = theme) }
         }
         // Settings tab owns the toggles now: follow DataStore so the list
         // re-renders when the user flips Simplified/Theme there.

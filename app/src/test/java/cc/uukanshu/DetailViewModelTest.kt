@@ -53,7 +53,7 @@ class DetailViewModelTest {
     }
 
     @Test fun prefReadFailureStillReachesReady() = runTest {
-        // The prefs seed no longer gates refresh(): a DataStore read failure
+        // The prefs seed must not gate refresh(): a DataStore read failure
         // must not leave the screen on a spinner with no retry.
         val repo = MutableFakeRepo(fresh = testDetail(101L, 102L))
         val vm = vm(repo, manager(this), ThrowingPrefs(failingReads = setOf("simplified")))

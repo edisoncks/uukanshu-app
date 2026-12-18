@@ -428,7 +428,7 @@ class ReaderViewModelTest {
     }
 
     @Test fun latePrefSeedReRendersPaintedChapter() = runTest {
-        // The seed no longer gates load(): a chapter can paint before prefs
+        // The seed must not gate load(): a chapter can paint before prefs
         // resolve, and the late simplified value must re-render its text.
         val trad = "生命不息，奮鬥不止"
         val simp = "生命不息，奋斗不止"
@@ -446,6 +446,33 @@ class ReaderViewModelTest {
         val vm = ReaderViewModel(repo, T2S(), prefs, "1", 1, 101L)
         idle()
         assertEquals(trad, (vm.ui.value as ReaderViewModel.Ui.Content).text)
+        gate.complete(Unit)
+        idle()
+        assertEquals(true, vm.simplified.value)
+        assertEquals(simp, (vm.ui.value as ReaderViewModel.Ui.Content).text)
+    }
+
+    @Test fun userToggleBeforeSeedWinsOverStaleSeed() = runTest {
+        // A slow seed resolving with the old stored value must not overwrite
+        // a toggle the user already made.
+        val trad = "生命不息，奮鬥不止"
+        val simp = "生命不息，奋斗不止"
+        val gate = CompletableDeferred<Unit>()
+        val prefs = object : PrefsApi by MutableFakePrefs() {
+            override val simplified: Flow<Boolean> = flow {
+                gate.await()
+                emit(false)
+            }
+        }
+        val repo = MutableFakeRepo(
+            fresh = testDetail(101L),
+            chaptersText = mutableMapOf(101L to trad),
+        )
+        val vm = ReaderViewModel(repo, T2S(), prefs, "1", 1, 101L)
+        idle()
+        vm.setSimplified(true)
+        idle()
+        assertEquals(simp, (vm.ui.value as ReaderViewModel.Ui.Content).text)
         gate.complete(Unit)
         idle()
         assertEquals(true, vm.simplified.value)

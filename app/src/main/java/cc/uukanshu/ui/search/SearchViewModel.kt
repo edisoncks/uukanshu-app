@@ -78,9 +78,8 @@ class SearchViewModel(
 
     init {
         viewModelScope.launch {
-            _ui.update {
-                it.withSimplified(prefs.simplified.firstOrLog(TAG, "simplified", false))
-            }
+            val simplified = prefs.simplified.firstOrLog(TAG, "simplified", false)
+            _ui.update { it.withSimplified(simplified) }
         }
         // Settings owns the toggle now: follow it live so results
         // re-render when the user flips Simplified/Traditional there.

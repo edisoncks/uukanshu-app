@@ -139,29 +139,43 @@ class ReaderViewModel(
     private val touchedPrefs = mutableSetOf<String>()
 
     init {
-        // Pref seed runs beside the load, not before it: a DataStore read
-        // failure must never leave Ui.Loading with no retry.
-        viewModelScope.launch {
-            val simplified = prefs.simplified.firstOrLog(TAG, "simplified", false)
-            val fontScale = prefs.fontScale.firstOrLog(TAG, "fontScale", Prefs.FONT_DEFAULT)
-            val theme = prefs.theme.firstOrLog(TAG, "theme", Prefs.SYSTEM)
-            val readerFont = prefs.readerFont.firstOrLog(TAG, "readerFont", Prefs.READER_FONT_SANS)
-            val lineScale = prefs.lineScale.firstOrLog(TAG, "lineScale", Prefs.LINE_DEFAULT)
-            val paraScale = prefs.paraScale.firstOrLog(TAG, "paraScale", Prefs.PARA_DEFAULT)
-            if ("simplified" !in touchedPrefs && simplified != _simplified.value) {
-                applySimplified(simplified)
-            }
-            if ("fontScale" !in touchedPrefs) _fontScale.value = fontScale
-            if ("theme" !in touchedPrefs) _theme.value = theme
-            if ("readerFont" !in touchedPrefs) _readerFont.value = readerFont
-            if ("lineScale" !in touchedPrefs) _lineScale.value = lineScale
-            if ("paraScale" !in touchedPrefs) _paraScale.value = paraScale
+        // Pref seeds run beside the load, not before it: a DataStore read
+        // failure must not leave Ui.Loading with no retry. Each key seeds in
+        // its own coroutine so one slow read cannot delay the others.
+        seedPref("simplified", { prefs.simplified.firstOrLog(TAG, "simplified", false) }) { v ->
+            if (v != _simplified.value) applySimplified(v)
+        }
+        seedPref("fontScale", { prefs.fontScale.firstOrLog(TAG, "fontScale", Prefs.FONT_DEFAULT) }) {
+            _fontScale.value = it
+        }
+        seedPref("theme", { prefs.theme.firstOrLog(TAG, "theme", Prefs.SYSTEM) }) {
+            _theme.value = it
+        }
+        seedPref("readerFont", { prefs.readerFont.firstOrLog(TAG, "readerFont", Prefs.READER_FONT_SANS) }) {
+            _readerFont.value = it
+        }
+        seedPref("lineScale", { prefs.lineScale.firstOrLog(TAG, "lineScale", Prefs.LINE_DEFAULT) }) {
+            _lineScale.value = it
+        }
+        seedPref("paraScale", { prefs.paraScale.firstOrLog(TAG, "paraScale", Prefs.PARA_DEFAULT) }) {
+            _paraScale.value = it
         }
         // Single collector + tocGen invalidation: a late emit from the
         // cancelled run is dropped by generation check, so it can only
         // touch totals/book title via the current run, never stale content.
         revalidateToc()
         load(startPosition)
+    }
+
+    /**
+     * Seeds one pref without gating the load. A key the user already toggled
+     * before this read resolved wins over the seed ([touchedPrefs]).
+     */
+    private fun <T> seedPref(key: String, read: suspend () -> T, apply: (T) -> Unit) {
+        viewModelScope.launch {
+            val value = read()
+            if (key !in touchedPrefs) apply(value)
+        }
     }
 
     companion object {

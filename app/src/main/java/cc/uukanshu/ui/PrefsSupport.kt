@@ -25,6 +25,10 @@ suspend fun <T> Flow<T>.firstOrLog(tag: String, key: String, default: T): T = tr
 
 /** Compose read of a prefs flow: logs an ordinary failure and emits [fallback] once. */
 fun <T> Flow<T>.catchOrLog(tag: String, key: String, fallback: T): Flow<T> = catch { e ->
+    // Flow.catch hands upstream cancellation to this handler, so rethrow it
+    // explicitly. Match the other guards: only ordinary failures fall back.
+    if (e is CancellationException) throw e
+    if (e !is Exception) throw e
     Log.w(tag, "$key read failed; using default", e)
     emit(fallback)
 }

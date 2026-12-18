@@ -99,9 +99,8 @@ class DetailViewModel(
         // Pref seed runs beside the load, not before it: a DataStore read
         // failure must never leave the screen on Loading with no retry.
         viewModelScope.launch {
-            _ui.update {
-                it.copy(simplified = prefs.simplified.firstOrLog(TAG, "simplified", false))
-            }
+            val simplified = prefs.simplified.firstOrLog(TAG, "simplified", false)
+            _ui.update { it.copy(simplified = simplified) }
         }
         refresh()
         // Live 追更 badge: Room source of truth, clears via markSeen below.

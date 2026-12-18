@@ -7,9 +7,11 @@ import cc.uukanshu.data.net.UukanshuGate
 import cc.uukanshu.data.update.UpdateApi
 import cc.uukanshu.data.update.UpdateDownloader
 import cc.uukanshu.ui.reader.ReaderViewModel
+import cc.uukanshu.ui.catchOrLog
 import cc.uukanshu.ui.firstOrLog
 import cc.uukanshu.ui.writeOrLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -75,6 +77,19 @@ class HardeningTest {
         assertTrue(r.isFailure)
         try {
             writeOrLog("Test", "write") { throw CancellationException("stop") }
+            fail("must rethrow CancellationException")
+        } catch (e: CancellationException) {
+            assertEquals("stop", e.message)
+        }
+    }
+
+    @Test fun catchOrLogFallsBackAndRethrowsCancellation() = runBlocking {
+        val broken = flow<Boolean> { throw IOException("datastore corrupted") }
+        assertEquals(false, broken.catchOrLog("Test", "simplified", false).first())
+        try {
+            flow<Int> { throw CancellationException("stop") }
+                .catchOrLog("Test", "n", 0)
+                .first()
             fail("must rethrow CancellationException")
         } catch (e: CancellationException) {
             assertEquals("stop", e.message)
