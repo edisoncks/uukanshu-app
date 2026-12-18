@@ -4,8 +4,12 @@ import cc.uukanshu.data.convert.T2S
 import cc.uukanshu.data.download.BookDownloadManager
 import cc.uukanshu.data.prefs.Prefs
 import cc.uukanshu.data.repo.BookRepo
+import cc.uukanshu.di.PrefsApi
 import cc.uukanshu.ui.home.HomeViewModel
 import cc.uukanshu.ui.library.LibraryViewModel
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -279,5 +283,25 @@ class HomeViewModelTest {
         main.dispatcher.scheduler.advanceUntilIdle()
         assertEquals(false, vm.ui.value.simplified)
         assertEquals(Prefs.SYSTEM, vm.ui.value.theme)
+    }
+
+    @Test fun liveSimplifiedToggleSurvivesSlowThemeRead() = runTest {
+        val base = MutableFakePrefs()
+        val themeGate = CompletableDeferred<Unit>()
+        val prefs = object : PrefsApi by base {
+            override val theme: Flow<String> = flow {
+                themeGate.await()
+                emit(Prefs.DARK)
+            }
+        }
+        val vm = HomeViewModel(MutableFakeRepo(), prefs, T2S())
+        main.dispatcher.scheduler.advanceUntilIdle()
+        // Simplified changes while the theme flow is still gated.
+        base.setSimplified(true)
+        main.dispatcher.scheduler.advanceUntilIdle()
+        themeGate.complete(Unit)
+        main.dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(true, vm.ui.value.simplified)
+        assertEquals(Prefs.DARK, vm.ui.value.theme)
     }
 }
