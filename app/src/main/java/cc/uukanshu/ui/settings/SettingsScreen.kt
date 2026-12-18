@@ -42,8 +42,12 @@ import cc.uukanshu.data.updatecheck.BookUpdateScheduler
 import cc.uukanshu.data.updatecheck.UpdateChecker
 import cc.uukanshu.data.update.UpdateDownloader
 import cc.uukanshu.ui.ThemeOptionsCard
+import cc.uukanshu.ui.catchOrLog
 import cc.uukanshu.ui.update.UpdateViewModel
+import cc.uukanshu.ui.writeOrLog
 import kotlinx.coroutines.launch
+
+private const val TAG = "Settings"
 
 /**
  * Settings tab: appearance, Traditional/Simplified, 追更 auto-check, app update.
@@ -68,13 +72,21 @@ fun SettingsScreen(updateVm: UpdateViewModel) {
     val prefs = remember { container.prefs }
     val t2s = remember { container.t2s }
     val scope = rememberCoroutineScope()
-    val simplified by prefs.simplified.collectAsState(initial = false)
-    val theme by prefs.theme.collectAsState(initial = Prefs.SYSTEM)
+    val simplified by remember(prefs) {
+        prefs.simplified.catchOrLog(TAG, "simplified", false)
+    }.collectAsState(initial = false)
+    val theme by remember(prefs) {
+        prefs.theme.catchOrLog(TAG, "theme", Prefs.SYSTEM)
+    }.collectAsState(initial = Prefs.SYSTEM)
     fun display(raw: String): String = Display.text(t2s, raw, simplified)
     val updateUi by updateVm.ui.collectAsState()
     val currentVersion = remember(ctx) { UpdateDownloader.currentVersion(ctx) }
-    val autoBookEnabled by prefs.autoBookCheckEnabled.collectAsState(initial = true)
-    val lastBookCheck by prefs.lastBookCheck.collectAsState(initial = 0L)
+    val autoBookEnabled by remember(prefs) {
+        prefs.autoBookCheckEnabled.catchOrLog(TAG, "autoBookCheckEnabled", true)
+    }.collectAsState(initial = true)
+    val lastBookCheck by remember(prefs) {
+        prefs.lastBookCheck.catchOrLog(TAG, "lastBookCheck", 0L)
+    }.collectAsState(initial = 0L)
     var notifGrantedState by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(ctx) {
         notifGrantedState = if (Build.VERSION.SDK_INT < 33) true
@@ -101,7 +113,7 @@ fun SettingsScreen(updateVm: UpdateViewModel) {
             ThemeOptionsCard(
                 selected = theme,
                 display = ::display,
-                onSelect = { scope.launch { prefs.setTheme(it) } },
+                onSelect = { scope.launch { writeOrLog(TAG, "setTheme") { prefs.setTheme(it) } } },
             )
         }
 
@@ -120,7 +132,7 @@ fun SettingsScreen(updateVm: UpdateViewModel) {
                     )
                     Switch(
                         checked = simplified,
-                        onCheckedChange = { scope.launch { prefs.setSimplified(it) } },
+                        onCheckedChange = { scope.launch { writeOrLog(TAG, "setSimplified") { prefs.setSimplified(it) } } },
                     )
                 }
             }
@@ -141,14 +153,19 @@ fun SettingsScreen(updateVm: UpdateViewModel) {
                             checked = autoBookEnabled,
                             onCheckedChange = { on ->
                                 scope.launch {
-                                    prefs.setAutoBookCheckEnabled(on)
+                                    val saved = writeOrLog(TAG, "setAutoBookCheckEnabled") {
+                                        prefs.setAutoBookCheckEnabled(on)
+                                    }.isSuccess
+                                    // Schedule only after the choice persisted: a
+                                    // failed write leaves the switch on its stored value.
+                                    if (!saved) return@launch
                                     if (on) {
                                         BookUpdateScheduler.scheduleUpdate(ctx)
                                         if (!notifGranted() && Build.VERSION.SDK_INT >= 33) {
                                             try {
                                                 notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                             } catch (e: Exception) {
-                                                Log.w("Settings", "notification permission request failed", e)
+                                                Log.w(TAG, "notification permission request failed", e)
                                             }
                                         }
                                     } else {

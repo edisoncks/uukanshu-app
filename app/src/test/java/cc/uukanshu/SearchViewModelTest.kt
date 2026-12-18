@@ -284,4 +284,17 @@ class SearchViewModelTest {
         assertEquals(listOf("new"), (ui as SearchViewModel.Ui.Success).books.map { it.id })
         assertEquals(2, calls.get())
     }
+
+    @Test fun prefReadFailureDoesNotCrashOrBlockSearch() = runTest {
+        val repo = MutableFakeRepo(
+            searchResult = Parser.SearchResult(1, listOf(Parser.BookItem(id = "1", title = "A"))),
+        )
+        val vm = SearchViewModel(repo, ThrowingPrefs(failingReads = setOf("simplified")), T2S())
+        main.dispatcher.scheduler.advanceUntilIdle()
+        vm.query("key")
+        advanceSearch()
+        val ui = vm.ui.value
+        assertTrue("expected Success despite pref failure, got $ui", ui is SearchViewModel.Ui.Success)
+        assertEquals(false, ui.simplified)
+    }
 }

@@ -2,6 +2,7 @@ package cc.uukanshu
 
 import cc.uukanshu.data.convert.T2S
 import cc.uukanshu.data.download.BookDownloadManager
+import cc.uukanshu.data.prefs.Prefs
 import cc.uukanshu.data.repo.BookRepo
 import cc.uukanshu.ui.home.HomeViewModel
 import cc.uukanshu.ui.library.LibraryViewModel
@@ -179,6 +180,53 @@ class LibraryViewModelTest {
         assertEquals(1, repo.checkAllCalls)
         assertTrue((prefs.lastBookCheckSet ?: 0L) > 0L)
     }
+
+    @Test fun prefReadFailureStillRendersShelf() = runTest {
+        val repo = MutableFakeRepo(libraryFlowRows = listOf(book("a")))
+        val prefs = ThrowingPrefs(failingReads = setOf("simplified"))
+        val vm = LibraryViewModel(repo, prefs, T2S(), BookDownloadManager({ _, _ -> }, this))
+        idle()
+        val load = vm.ui.value.load
+        assertTrue("expected Shelf despite pref failure, got $load", load is LibraryViewModel.Load.Shelf)
+        assertEquals(listOf("a"), (load as LibraryViewModel.Load.Shelf).books.map { it.id })
+        assertEquals(false, vm.ui.value.simplified)
+    }
+
+    @Test fun deleteFailureSurfacesErrorAndStillForgets() = runTest {
+        val repo = MutableFakeRepo(
+            libraryFlowRows = listOf(book("a")),
+            deleteFailure = IOException("db down"),
+        )
+        val downloads = BookDownloadManager({ _, _ -> }, this)
+        downloads.seedForTest("a", BookDownloadManager.State(downloading = false, done = 2, total = 2))
+        val vm = LibraryViewModel(repo, MutableFakePrefs(), T2S(), downloads)
+        idle()
+        vm.delete("a")
+        idle()
+        val load = vm.ui.value.load
+        assertTrue(load is LibraryViewModel.Load.Shelf)
+        load as LibraryViewModel.Load.Shelf
+        assertTrue((load.error ?: "").contains("db down"))
+        assertNull("follow-up forget must still run after a failed delete", downloads.states.value["a"])
+        assertTrue(repo.deleted.isEmpty())
+    }
+
+    @Test fun clearFailureSurfacesErrorAndStillForgets() = runTest {
+        val repo = MutableFakeRepo(
+            libraryFlowRows = listOf(book("a")),
+            clearFailure = IOException("db down"),
+        )
+        val downloads = BookDownloadManager({ _, _ -> }, this)
+        downloads.seedForTest("a", BookDownloadManager.State(downloading = false, done = 2, total = 2))
+        val vm = LibraryViewModel(repo, MutableFakePrefs(), T2S(), downloads)
+        idle()
+        vm.clearAll()
+        idle()
+        val load = vm.ui.value.load as LibraryViewModel.Load.Shelf
+        assertTrue((load.error ?: "").contains("db down"))
+        assertNull(downloads.states.value["a"])
+        assertEquals(0, repo.cleared)
+    }
 }
 
 class HomeViewModelTest {
@@ -223,5 +271,13 @@ class HomeViewModelTest {
         vm.selectTab(1)
         assertEquals(true, vm.consumePendingTop(vm.listKey(1, 1)))
         assertEquals(false, vm.consumePendingTop(vm.listKey(1, 1)))
+    }
+
+    @Test fun prefReadFailureDoesNotCrashOrWedge() = runTest {
+        val prefs = ThrowingPrefs(failingReads = setOf("simplified", "theme"))
+        val vm = HomeViewModel(MutableFakeRepo(), prefs, T2S())
+        main.dispatcher.scheduler.advanceUntilIdle()
+        assertEquals(false, vm.ui.value.simplified)
+        assertEquals(Prefs.SYSTEM, vm.ui.value.theme)
     }
 }

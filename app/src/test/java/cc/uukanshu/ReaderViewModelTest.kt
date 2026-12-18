@@ -4,9 +4,12 @@ import cc.uukanshu.data.convert.T2S
 
 import cc.uukanshu.data.prefs.Prefs
 import cc.uukanshu.data.repo.BookRepo
+import cc.uukanshu.di.PrefsApi
 import cc.uukanshu.di.RepoApi
 import cc.uukanshu.ui.reader.ReaderViewModel
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -372,5 +375,80 @@ class ReaderViewModelTest {
         assertEquals(Prefs.FONT_MIN, vm.fontScale.value)
         vm.setFontScale(1.3f)
         assertEquals(1.3f, vm.fontScale.value!!)
+    }
+
+    @Test fun prefReadFailureStillReachesContent() = runTest {
+        // A DataStore read failure must not leave Ui.Loading forever.
+        val repo = MutableFakeRepo(
+            fresh = testDetail(101L),
+            chaptersText = mutableMapOf(101L to "t1"),
+        )
+        val prefs = ThrowingPrefs(
+            failingReads = setOf(
+                "simplified", "fontScale", "theme", "readerFont", "lineScale", "paraScale",
+            ),
+        )
+        val vm = ReaderViewModel(repo, T2S(), prefs, "1", 1, 101L)
+        idle()
+        val ui = vm.ui.value
+        assertTrue("expected Content despite pref read failure, got $ui", ui is ReaderViewModel.Ui.Content)
+        assertEquals("t1", (ui as ReaderViewModel.Ui.Content).text)
+        assertEquals(false, vm.simplified.value)
+        assertEquals(Prefs.FONT_DEFAULT, vm.fontScale.value)
+        assertEquals(Prefs.SYSTEM, vm.theme.value)
+    }
+
+    @Test fun prefWriteFailuresDoNotCrashOrRevertLocalState() = runTest {
+        val repo = MutableFakeRepo(
+            fresh = testDetail(101L),
+            chaptersText = mutableMapOf(101L to "t1"),
+        )
+        val prefs = ThrowingPrefs(
+            failingWrites = setOf(
+                "setSimplified", "setFontScale", "setTheme",
+                "setReaderFont", "setLineScale", "setParaScale",
+            ),
+        )
+        val vm = ReaderViewModel(repo, T2S(), prefs, "1", 1, 101L)
+        idle()
+        vm.setSimplified(true)
+        vm.setFontScale(1.4f)
+        vm.setTheme(Prefs.DARK)
+        vm.setReaderFont(Prefs.READER_FONT_SERIF)
+        vm.setLineScale(1.2f)
+        vm.setParaScale(1.5f)
+        idle()
+        // Taps stay applied locally even though persistence failed.
+        assertEquals(true, vm.simplified.value)
+        assertEquals(1.4f, vm.fontScale.value)
+        assertEquals(Prefs.DARK, vm.theme.value)
+        assertEquals(Prefs.READER_FONT_SERIF, vm.readerFont.value)
+        assertEquals(1.2f, vm.lineScale.value)
+        assertEquals(1.5f, vm.paraScale.value)
+    }
+
+    @Test fun latePrefSeedReRendersPaintedChapter() = runTest {
+        // The seed no longer gates load(): a chapter can paint before prefs
+        // resolve, and the late simplified value must re-render its text.
+        val trad = "生命不息，奮鬥不止"
+        val simp = "生命不息，奋斗不止"
+        val gate = CompletableDeferred<Unit>()
+        val prefs = object : PrefsApi by MutableFakePrefs() {
+            override val simplified: Flow<Boolean> = flow {
+                gate.await()
+                emit(true)
+            }
+        }
+        val repo = MutableFakeRepo(
+            fresh = testDetail(101L),
+            chaptersText = mutableMapOf(101L to trad),
+        )
+        val vm = ReaderViewModel(repo, T2S(), prefs, "1", 1, 101L)
+        idle()
+        assertEquals(trad, (vm.ui.value as ReaderViewModel.Ui.Content).text)
+        gate.complete(Unit)
+        idle()
+        assertEquals(true, vm.simplified.value)
+        assertEquals(simp, (vm.ui.value as ReaderViewModel.Ui.Content).text)
     }
 }

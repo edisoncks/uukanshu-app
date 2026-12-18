@@ -7,7 +7,11 @@ import cc.uukanshu.data.net.UukanshuGate
 import cc.uukanshu.data.update.UpdateApi
 import cc.uukanshu.data.update.UpdateDownloader
 import cc.uukanshu.ui.reader.ReaderViewModel
+import cc.uukanshu.ui.firstOrLog
+import cc.uukanshu.ui.writeOrLog
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -43,6 +47,34 @@ class HardeningTest {
     @Test fun suppressExceptCancelRethrowsCancellation() = runBlocking {
         try {
             Errors.suppressExceptCancel<Int> { throw CancellationException("stop") }
+            fail("must rethrow CancellationException")
+        } catch (e: CancellationException) {
+            assertEquals("stop", e.message)
+        }
+    }
+
+    // -- Prefs guards: read failures log + fall back, writes log, cancel propagates --
+
+    @Test fun firstOrLogFallsBackAndKeepsSuccess() = runBlocking {
+        val broken = flow<Boolean> { throw IOException("datastore corrupted") }
+        assertEquals(false, broken.firstOrLog("Test", "simplified", false))
+        assertEquals(7, flowOf(7).firstOrLog("Test", "n", 0))
+    }
+
+    @Test fun firstOrLogRethrowsCancellation() = runBlocking {
+        try {
+            flow<Int> { throw CancellationException("stop") }.firstOrLog("Test", "n", 0)
+            fail("must rethrow CancellationException")
+        } catch (e: CancellationException) {
+            assertEquals("stop", e.message)
+        }
+    }
+
+    @Test fun writeOrLogCapturesFailureAndRethrowsCancellation() = runBlocking {
+        val r = writeOrLog("Test", "write") { throw IOException("disk") }
+        assertTrue(r.isFailure)
+        try {
+            writeOrLog("Test", "write") { throw CancellationException("stop") }
             fail("must rethrow CancellationException")
         } catch (e: CancellationException) {
             assertEquals("stop", e.message)

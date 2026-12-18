@@ -10,6 +10,8 @@ import cc.uukanshu.di.PrefsApi
 import cc.uukanshu.di.RepoApi
 import cc.uukanshu.data.updatecheck.UpdateChecker
 import cc.uukanshu.core.Errors
+import cc.uukanshu.ui.firstOrLog
+import cc.uukanshu.ui.writeOrLog
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -63,7 +65,8 @@ class LibraryViewModel(
 
     init {
         viewModelScope.launch {
-            _ui.value = _ui.value.copy(simplified = prefs.simplified.first())
+            val simplified = prefs.simplified.firstOrLog(TAG, "simplified", false)
+            _ui.value = _ui.value.copy(simplified = simplified)
         }
         viewModelScope.launch {
             try {
@@ -167,12 +170,7 @@ class LibraryViewModel(
                     // No fake throw for control flow (see review #3).
                     if (!auto) {
                         val cause = r.cause ?: java.io.IOException("check failed")
-                        _ui.update { cur ->
-                            when (val l = cur.load) {
-                                is Load.Shelf -> cur.copy(load = l.copy(error = Errors.friendly(cause)))
-                                else -> cur.copy(load = Load.Failed(Errors.friendly(cause)))
-                            }
-                        }
+                        showShelfError(Errors.friendly(cause))
                     }
                 } else {
                     // Badges arrive via libraryFlow (Room); nothing to copy here.
@@ -187,12 +185,7 @@ class LibraryViewModel(
                 throw e
             } catch (e: Exception) {
                 if (!auto) {
-                    _ui.update { cur ->
-                        when (val l = cur.load) {
-                            is Load.Shelf -> cur.copy(load = l.copy(error = Errors.friendly(e)))
-                            else -> cur.copy(load = Load.Failed(Errors.friendly(e)))
-                        }
-                    }
+                    showShelfError(Errors.friendly(e))
                 }
             } finally {
                 _ui.update { it.copy(checking = false) }
@@ -237,9 +230,22 @@ class LibraryViewModel(
         downloads.start(id)
     }
 
+    /** Surfaces a command failure in the shelf's existing error slot (footer or Failed). */
+    private fun showShelfError(message: String) {
+        _ui.update { cur ->
+            when (val l = cur.load) {
+                is Load.Shelf -> cur.copy(load = l.copy(error = message))
+                else -> cur.copy(load = Load.Failed(message))
+            }
+        }
+    }
+
     fun delete(id: String) {
         viewModelScope.launch {
-            repo.deleteBook(id)
+            // A DB failure is logged and shown in the footer; follow-up
+            // cleanup still runs so retained manager state never outlives it.
+            writeOrLog(TAG, "deleteBook($id)") { repo.deleteBook(id) }
+                .exceptionOrNull()?.let { showShelfError(Errors.friendly(it)) }
             // Evict retained manager state so a re-opened detail can't
             // replay stale done/total for zero cached bytes.
             // Rows update via libraryFlow; no manual refresh (would race it).
@@ -250,7 +256,8 @@ class LibraryViewModel(
 
     fun clearAll() {
         viewModelScope.launch {
-            repo.clearAll()
+            writeOrLog(TAG, "clearAll") { repo.clearAll() }
+                .exceptionOrNull()?.let { showShelfError(Errors.friendly(it)) }
             downloads.forgetAll()
             _ui.update { cur -> cur.copy(pendingTitles = emptyMap()) }
         }

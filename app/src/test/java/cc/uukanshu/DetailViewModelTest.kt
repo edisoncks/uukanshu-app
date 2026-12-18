@@ -5,6 +5,7 @@ import cc.uukanshu.data.convert.T2S
 import cc.uukanshu.data.download.BookDownloadManager
 import cc.uukanshu.data.export.EpubExporter
 import cc.uukanshu.data.repo.BookRepo
+import cc.uukanshu.di.PrefsApi
 import cc.uukanshu.di.RepoApi
 import cc.uukanshu.ui.detail.DetailViewModel
 import kotlinx.coroutines.CompletableDeferred
@@ -31,8 +32,9 @@ class DetailViewModelTest {
     private fun vm(
         repo: RepoApi,
         downloads: BookDownloadManager,
+        prefs: PrefsApi = MutableFakePrefs(),
     ) = DetailViewModel(
-        repo, MutableFakePrefs(), T2S(), "1", downloads,
+        repo, prefs, T2S(), "1", downloads,
         EpubExporter(repo, T2S(), tmp.newFolder(), main.dispatcher),
     )
 
@@ -48,6 +50,18 @@ class DetailViewModelTest {
         assertTrue(load is DetailViewModel.Load.Ready)
         assertEquals(2, (load as DetailViewModel.Load.Ready).chapters.size)
         assertEquals(false, load.refreshing)
+    }
+
+    @Test fun prefReadFailureStillReachesReady() = runTest {
+        // The prefs seed no longer gates refresh(): a DataStore read failure
+        // must not leave the screen on a spinner with no retry.
+        val repo = MutableFakeRepo(fresh = testDetail(101L, 102L))
+        val vm = vm(repo, manager(this), ThrowingPrefs(failingReads = setOf("simplified")))
+        idle()
+        val load = vm.ui.value.load
+        assertTrue("expected Ready despite pref failure, got $load", load is DetailViewModel.Load.Ready)
+        assertEquals(2, (load as DetailViewModel.Load.Ready).chapters.size)
+        assertEquals(false, vm.ui.value.simplified)
     }
 
     @Test fun emptyFreshKeepsStaleWithOfflineFlag() = runTest {
