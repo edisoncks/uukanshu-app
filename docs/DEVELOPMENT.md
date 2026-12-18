@@ -56,6 +56,17 @@ names say what they cover, and this doc deliberately does not repeat the list
 (a hand-maintained inventory only goes stale). Instrumented tests (they do
 need an emulator) live in `app/src/androidTest/`.
 
+CI (`.github/workflows/ci.yml`) runs the JVM unit tests, `./gradlew lintDebug`,
+and `./gradlew assembleDebugAndroidTest` on pushes to `main` and pull requests.
+It does not run instrumented tests: `MigrationTest` proves v1→v5 data survives
+real Room migrations (`DbSchemaTest` only checks schema exports/wiring), so run
+it on an emulator or device as a manual release gate:
+
+```sh
+mise run setup-signing   # once per checkout if release.keystore is missing
+mise exec -- ./gradlew connectedDebugAndroidTest
+```
+
 `EpubWriterTest` also writes `app/build/test-epub/sample.epub`; use it for a
 manual EPUBCheck run when touching the exporter (see [CONTRIBUTING.md](CONTRIBUTING.md)
 for the test workflow).
