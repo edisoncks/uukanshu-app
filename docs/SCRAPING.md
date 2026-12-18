@@ -77,6 +77,8 @@ rules below look odd — they encode real site quirks. **Do not "simplify".**
   **LAST** standalone nav row (`上一章 … 下一章`), so in-body mentions of
   "上一章/下一章" don't truncate text. Body accepts both `readcotent` (live
   misspelling) and `readcontent` spellings so a typo fix doesn't zero chapters.
+  A page with no body div throws `ChapterParseException`, which `Errors.friendly`
+  maps to `章節內容讀取失敗，請重試或稍後再試` instead of leaking raw English.
 - **Prev/next resolution:** hrefs resolve with urljoin semantics **before**
   shape validation, with `?query`/`#fragment` stripped to canonical chapter URLs
   (tracking params never read as end-of-book, never fork cache keys). Non-chapter

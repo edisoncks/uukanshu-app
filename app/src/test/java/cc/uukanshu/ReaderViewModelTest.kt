@@ -1,8 +1,10 @@
 package cc.uukanshu
 
+import cc.uukanshu.core.ChapterParseException
 import cc.uukanshu.data.convert.T2S
 
 import cc.uukanshu.data.prefs.Prefs
+import cc.uukanshu.data.parse.Parser
 import cc.uukanshu.data.repo.BookRepo
 import cc.uukanshu.di.PrefsApi
 import cc.uukanshu.di.RepoApi
@@ -308,6 +310,29 @@ class ReaderViewModelTest {
         assertEquals(1, base.savedProgress.size)
         assertEquals(2, base.savedProgress[0].second)
         assertEquals(102L, base.savedProgress[0].third)
+    }
+
+    @Test fun chapterParseFailureShowsFriendlyChineseError() = runTest {
+        val base = MutableFakeRepo(
+            fresh = testDetail(101L),
+            chaptersText = mutableMapOf(101L to "t1"),
+        )
+        val repo = object : RepoApi by base {
+            override suspend fun cachedChapterContent(bookId: String, pageId: Long): String? = null
+            override suspend fun cachedDetail(bookId: String): BookRepo.Detail? = null
+            override suspend fun detail(bookId: String): BookRepo.Detail = testDetail(101L)
+            override suspend fun chapter(url: String): Parser.ChapterContent {
+                throw ChapterParseException()
+            }
+        }
+        val vm = ReaderViewModel(repo, T2S(), MutableFakePrefs(), "1", 1, 101L)
+        idle()
+        val err = vm.ui.value
+        assertTrue("expected Error after parse failure, got $err", err is ReaderViewModel.Ui.Error)
+        assertEquals(
+            "章節內容讀取失敗，請重試或稍後再試",
+            (err as ReaderViewModel.Ui.Error).message,
+        )
     }
 
     @Test fun toggleSimplifiedRerendersWithoutRefetch() = runTest {
