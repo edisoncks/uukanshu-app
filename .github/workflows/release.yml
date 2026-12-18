@@ -201,6 +201,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name == 'workflow_dispatch'
         with:
           fetch-depth: 0
 
@@ -223,6 +224,8 @@ jobs:
           test -z "$(git ls-remote --tags origin "refs/tags/$TAG")" \
             || { echo "tag $TAG already exists; published assets are never overwritten"; exit 1; }
           test -s release-assets/notes.md || { echo "missing staged changelog"; exit 1; }
+          APK="release-assets/uukanshu-${TAG#v}.apk"
+          test -f "$APK" || { echo "missing staged asset $APK"; exit 1; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -F release-assets/notes.md
@@ -232,6 +235,7 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         # Fails if the release already exists — by design, assets are
         # never overwritten (see docs/RELEASING.md updater contract).
         # Finals: no explicit --latest, gh picks it by date+version, so backport
@@ -251,6 +255,7 @@ jobs:
       - name: Confirm digest exposure
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -e
           VER="${TAG#v}"

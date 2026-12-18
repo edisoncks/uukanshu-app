@@ -120,8 +120,9 @@ the workflow's job guard.
    It refuses an input without a suffix, a non-default branch, an existing tag
    or a missing notes file. It tests, builds with the production key and
    verifies the contract + signer fingerprint; the publish job then creates the
-   annotated tag from the notes file (the tag message is what `gh release create`
-   publishes) and publishes with `--prerelease --latest=false`.
+   annotated tag from the notes file (the tag message and the release body both
+   come from the staged notes file) and publishes with `--prerelease
+   --latest=false`.
 3. **Approve the `production` environment** when prompted, then confirm the
    release: exactly one asset `uukanshu-X.Y.Z-rc.1.apk`, an exposed digest, and
    `latest=false`.
@@ -136,6 +137,11 @@ Notes that hold for every prerelease:
   Successive candidates of the same `X.Y.Z` are fine (they share one
   `versionCode`; a later one simply replaces the earlier one) — but publish
   each as either `-rc.N` or `-beta`, not both, so testers know what to expect.
+- A dispatch that pushed its tag but failed before `gh release create` leaves
+  an orphan tag; another dispatch refuses an existing tag. Confirm no GitHub
+  release exists for it, then delete the tag
+  (`git push origin :refs/tags/v<version>`) before dispatching again. Never
+  delete a tag that already has a release.
 
 Testers install the APK by hand from the release page: the app has one stable
 channel, so a candidate's own **檢查更新** keeps answering "up to date" until
