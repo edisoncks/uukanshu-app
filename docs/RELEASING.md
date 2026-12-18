@@ -21,10 +21,12 @@ End users never need this — they install and update from the
 - No local keystore is needed for official releases. A repo-root
   `release.keystore` (from `mise run setup-signing`) is dev-only.
 - Before pushing a release tag or dispatching a prerelease, run the
-  instrumented migration gate on an emulator or device:
-  `./gradlew connectedDebugAndroidTest` (see
-  [DEVELOPMENT.md](DEVELOPMENT.md#test)). PR CI runs JVM tests and lint but not
-  this emulator-only data-level Room migration check.
+  instrumented migration gate on an emulator or device after
+  `mise run setup-signing` (once per checkout if `release.keystore` is missing):
+  `mise exec -- ./gradlew connectedDebugAndroidTest` (see
+  [DEVELOPMENT.md](DEVELOPMENT.md#test)). PR CI runs JVM tests, lint, and
+  androidTest packaging but not this emulator-only data-level Room migration
+  check.
 
 ## Workflow hardening
 

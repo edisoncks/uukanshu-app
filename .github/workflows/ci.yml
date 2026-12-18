@@ -1,12 +1,12 @@
 name: ci
 
-# Push and PR checks: JVM unit tests and Android lint.
-# Instrumented MigrationTest needs an emulator and is a manual release gate
-# (see docs/DEVELOPMENT.md#test and docs/RELEASING.md).
+# Push (main) and PR checks: JVM unit tests, Android lint, and androidTest
+# packaging. Instrumented MigrationTest needs an emulator and is a manual release
+# gate (see docs/DEVELOPMENT.md#test and docs/RELEASING.md).
 on:
   push:
     branches:
-      - "**"
+      - main
   pull_request:
 
 permissions:
@@ -57,3 +57,6 @@ jobs:
 
       - name: Android lint
         run: mise exec -- ./gradlew lintDebug
+
+      - name: Assemble androidTest APK
+        run: mise exec -- ./gradlew assembleDebugAndroidTest

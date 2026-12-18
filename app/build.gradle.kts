@@ -133,6 +133,12 @@ android {
         }
     }
 
+    sourceSets {
+        // MigrationTestHelper reads Room schema JSON from androidTest assets;
+        // the room plugin's schemaDirectory does not package them itself.
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
+
     buildFeatures {
         compose = true
     }
