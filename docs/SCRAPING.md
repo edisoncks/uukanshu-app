@@ -108,8 +108,8 @@ rules below look odd — they encode real site quirks. **Do not "simplify".**
 
 ## Platform constraints
 
-- Build targets (`minSdk 31` / `targetSdk 35` / `compileSdk 35`) and the
-  permission inventory are not scraping facts, so they no longer live here:
+- Build targets (`minSdk` / `targetSdk` / `compileSdk`) and the
+  permission inventory are not scraping facts, so they do not live here:
   see [DEVELOPMENT.md](DEVELOPMENT.md#requirements) and
   [ARCHITECTURE.md](ARCHITECTURE.md#permissions).
 - The one scraping consequence of that permission set: offline is detected by
