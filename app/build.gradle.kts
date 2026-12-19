@@ -10,8 +10,8 @@ plugins {
 
 android {
     namespace = "cc.uukanshu"
-    // Compile-only: the 2026.12 Compose libraries require compileSdk >= 37.1.
-    // targetSdk stays 35 until the final stack step opts into new behaviour.
+    // Compile-only: the 2026.12 Compose libraries require compileSdk >= 37.1;
+    // targetSdk (36) is the separate runtime-behaviour opt-in below.
     compileSdk = 37
     compileSdkMinor = 2
 
@@ -19,7 +19,7 @@ android {
         applicationId = "cc.uukanshu"
         // Locked by plan Rev.4: Android 12+ floor.
         minSdk = 31
-        targetSdk = 35
+        targetSdk = 36
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Single source of truth for `uukanshu-{version}.apk`.
         versionName = "1.2.32"
