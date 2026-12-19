@@ -95,7 +95,7 @@ abstract class AppDb : RoomDatabase() {
      * See ARCHITECTURE.md § Offline cache model.
      *
      * The transaction is opened explicitly by [withTransaction], not by the
-     * `@Transaction` annotation: Room 2.6.1 generated no override for a
+     * `@Transaction` annotation: Room generates no override for a
      * non-abstract `@Transaction` method of a `@Database` class, so the
      * annotation alone left these statements auto-committing one by one — a
      * cancel or error mid-body could commit a half-merged TOC (pruned pageIds
