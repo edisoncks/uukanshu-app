@@ -7,7 +7,7 @@ How to build, test, and sign the app locally.
 - OS: Linux (these instructions), macOS/Windows should work with the same
   `mise` toolchain but paths differ.
 - Toolchain is pinned in [`mise.toml`](../mise.toml):
-  - Java 17, Gradle 8.10.2, Kotlin 2.0.20
+  - Java 17, Gradle 9.6.0, Kotlin 2.5.0
   - Android SDK installed **project-local** in `.android-sdk/`
     (`ANDROID_SDK_ROOT` / `ANDROID_HOME` point there via `mise.toml [env]`).
 - App targets: `minSdk 31` (Android 12+), `targetSdk 35`, `compileSdk 35`
@@ -20,7 +20,7 @@ How to build, test, and sign the app locally.
 
 ```sh
 mise install            # install pinned runtimes (project-local, no global installs)
-mise run setup-android  # platforms;android-35, build-tools;35.0.0, platform-tools (first time only)
+mise run setup-android  # platforms;android-35, build-tools;36.0.0, platform-tools (first time only)
 ```
 
 `setup-android` bootstraps `cmdline-tools` under `.android-sdk/` if missing,
@@ -36,7 +36,7 @@ mise run build          # ./gradlew assembleRelease
 Notes:
 
 - The output APK is always renamed to `uukanshu-{version}.apk` from
-  `versionName` (see `applicationVariants.all` in `app/build.gradle.kts`).
+  `versionName` (see the `androidComponents` block in `app/build.gradle.kts`).
 - Release builds set `isMinifyEnabled = true` + `isShrinkResources = true`
   with `proguard-rules.pro`. Debug builds skip minification.
 - `versionName` in `app/build.gradle.kts` is the **single source of truth**
@@ -127,7 +127,7 @@ Updates signed with a **different key** require users to uninstall first
 
 ```sh
 export ANDROID_SDK_ROOT=$PWD/.android-sdk
-.android-sdk/build-tools/35.0.0/apksigner verify \
+.android-sdk/build-tools/36.0.0/apksigner verify \
   app/build/outputs/apk/release/uukanshu-X.Y.Z.apk
 ```
 

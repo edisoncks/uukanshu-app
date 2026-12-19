@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
+    // AGP 9 built-in Kotlin: the kotlin-android plugin must not be applied;
+    // the compose plugin declaration pins the Kotlin Gradle plugin version.
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
@@ -136,7 +137,7 @@ android {
     sourceSets {
         // MigrationTestHelper reads Room schema JSON from androidTest assets;
         // the room plugin's schemaDirectory does not package them itself.
-        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+        getByName("androidTest").assets.directories.add("$projectDir/schemas")
     }
 
     buildFeatures {
@@ -147,18 +148,16 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
+    // No kotlinOptions: built-in Kotlin derives jvmTarget from compileOptions.
 
-    // Acceptance: build output must be `uukanshu-{version}.apk`.
-    applicationVariants.all {
-        val variant = this
-        variant.outputs
-            .map { it as com.android.build.gradle.internal.api.BaseVariantOutputImpl }
-            .forEach { output ->
-                output.outputFileName = "uukanshu-${variant.versionName}.apk"
-            }
+}
+
+// Acceptance: build output must be `uukanshu-{version}.apk`.
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.outputs.forEach { output ->
+            output.outputFileName.set("uukanshu-${output.versionName.get()}.apk")
+        }
     }
 }
 
