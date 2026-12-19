@@ -10,7 +10,10 @@ plugins {
 
 android {
     namespace = "cc.uukanshu"
-    compileSdk = 35
+    // Compile-only: the 2026.12 Compose libraries require compileSdk >= 37.1.
+    // targetSdk stays 35 until the final stack step opts into new behaviour.
+    compileSdk = 37
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "cc.uukanshu"

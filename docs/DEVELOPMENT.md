@@ -10,7 +10,7 @@ How to build, test, and sign the app locally.
   - Java 17, Gradle 9.6.0, Kotlin 2.5.0
   - Android SDK installed **project-local** in `.android-sdk/`
     (`ANDROID_SDK_ROOT` / `ANDROID_HOME` point there via `mise.toml [env]`).
-- App targets: `minSdk 31` (Android 12+), `targetSdk 35`, `compileSdk 35`
+- App targets: `minSdk 31` (Android 12+), `targetSdk 35`, `compileSdk 37.2`
   (see `app/build.gradle.kts`).
 - Permissions: what the app declares and which behaviour owns each entry is
   inventoried in [ARCHITECTURE.md § Permissions](ARCHITECTURE.md#permissions) —
@@ -20,7 +20,7 @@ How to build, test, and sign the app locally.
 
 ```sh
 mise install            # install pinned runtimes (project-local, no global installs)
-mise run setup-android  # platforms;android-35, build-tools;36.0.0, platform-tools (first time only)
+mise run setup-android  # platforms;android-37.2, build-tools;36.0.0, platform-tools (first time only)
 ```
 
 `setup-android` bootstraps `cmdline-tools` under `.android-sdk/` if missing,
