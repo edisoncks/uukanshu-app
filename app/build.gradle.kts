@@ -207,6 +207,21 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
 }
 
+// Room 2.8.5's migration-bundle serializers are built against
+// kotlinx-serialization 1.8.1, but lifecycle-viewmodel-compose 2.11.1
+// pins serialization-core strictly to 1.7.3. The mixed resolution
+// crashes MigrationTestHelper with AbstractMethodError. Align the
+// androidTest classpaths only; the shipped app never deserializes
+// Room schema bundles.
+configurations.matching { it.name.contains("AndroidTest") }.configureEach {
+    resolutionStrategy.force(
+        "org.jetbrains.kotlinx:kotlinx-serialization-core:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1",
+        "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.8.1",
+    )
+}
+
 tasks.register<org.gradle.testing.jacoco.tasks.JacocoReport>("jacocoTestReport") {
     dependsOn("testDebugUnitTest")
     reports {
